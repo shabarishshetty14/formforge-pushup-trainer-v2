@@ -1346,12 +1346,23 @@
           </div>
         </div>
         <div class="orbit-row">
+          <div class="orbit-presets">
+            <button class="orbit-chip active" data-view3d="body">🧍 Real Body</button>
+            <button class="orbit-chip" data-view3d="muscle">🔥 Muscles</button>
+            <button class="orbit-chip" data-view3d="xray">🦴 X-Ray</button>
+          </div>
+          <div class="orbit-presets">
+            <button class="orbit-chip active" data-athlete="male">Male</button>
+            <button class="orbit-chip" data-athlete="female">Female</button>
+          </div>
+        </div>
+        <div class="orbit-row">
           <div class="zoom-wrap">
             <span>ZOOM</span>
-            <input type="range" id="orbitZoom" min="0.7" max="1.9" step="0.02" value="1.08" />
-            <span id="orbitZoomVal" style="font-family:var(--mono); color:var(--text);">1.1×</span>
+            <input type="range" id="orbitZoom" min="0.7" max="1.9" step="0.02" value="1.18" />
+            <span id="orbitZoomVal" style="font-family:var(--mono); color:var(--text);">1.2×</span>
           </div>
-          <span class="small muted" id="orbitAnglesLabel" style="font-family:var(--mono);">YAW 0° · PITCH 18°</span>
+          <span class="small muted" id="orbitAnglesLabel" style="font-family:var(--mono);">YAW 24° · PITCH 17°</span>
         </div>
       </div>
 
@@ -2242,12 +2253,14 @@
     demoFixBlend: 0,
     lastTickMs: 0,
     cam3d: {
-      yaw: 0.42,          // radians (0 = pure right side view, Math.PI/2 = front/head view)
-      pitch: 0.30,        // radians (0.08..1.42)
-      zoom: 1.08,
-      targetYaw: 0.42,
-      targetPitch: 0.30,
-      targetZoom: 1.08,
+      yaw: 0.48,
+      pitch: 0.28,
+      zoom: 1.18,
+      targetYaw: 0.48,
+      targetPitch: 0.28,
+      targetZoom: 1.18,
+      viewMode: 'body',   // 'body' | 'muscle' | 'xray'
+      athlete: 'male',    // 'male' | 'female'
       autoOrbit: false,
       dragging: false,
       moved: false,
@@ -3919,59 +3932,276 @@
 
 
   /* =========================================================
-     9A. PURE-CANVAS 3D 360° ORBIT MODEL RENDERER (OFFLINE)
-         Perspective projection + Painter Z-sort + shaded limbs
-         + bilateral arms/legs + face visor + dumbbells
+     9A. SCULPTED REAL 3D HUMAN BODY MESH ENGINE (OFFLINE)
+         - Lofted anatomical cross-sections (outward-wound quads)
+         - Male / Female proportions + tank/racerback + shorts + socks + sneakers
+         - Dynamic biceps flexion bulge, sculpted calves/quads/glutes/pecs/abs
+         - Real head anatomy (jaw, cheeks, ears, hair/ponytail, eyes, brows, nose, stubble)
+         - 3-point studio lighting + Blinn-Phong specular + rim + anti-seam strokes
+         - View modes: Real Body (default, no wireframe) | Muscles | X-Ray Bones
   ========================================================= */
+  const v3sub   = (a, b) => ({ x: a.x - b.x, y: a.y - b.y, z: a.z - b.z });
+  const v3add   = (a, b) => ({ x: a.x + b.x, y: a.y + b.y, z: a.z + b.z });
+  const v3mul   = (a, s) => ({ x: a.x * s, y: a.y * s, z: a.z * s });
+  const v3lerp  = (a, b, t) => ({ x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t), z: lerp(a.z, b.z, t) });
+  const v3dot   = (a, b) => a.x * b.x + a.y * b.y + a.z * b.z;
+  const v3cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
+  const v3len   = (a) => Math.hypot(a.x, a.y, a.z);
+  const v3norm  = (a) => {
+    const m = Math.hypot(a.x, a.y, a.z);
+    return m > 1e-6 ? { x: a.x / m, y: a.y / m, z: a.z / m } : { x: 0, y: 1, z: 0 };
+  };
+
+  function hexToRgb(hex) {
+    const n = parseInt(hex.replace('#', ''), 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  function mixRgb(a, b, t) {
+    return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
+  }
   function shadeHex(hex, factor) {
-    const clean = hex.replace('#', '');
-    const n = parseInt(clean, 16);
-    const r = clamp(Math.round(((n >> 16) & 255) * factor), 0, 255);
-    const g = clamp(Math.round(((n >> 8) & 255) * factor), 0, 255);
-    const b = clamp(Math.round((n & 255) * factor), 0, 255);
-    return `rgb(${r},${g},${b})`;
+    const rgb = hexToRgb(hex);
+    return `rgb(${clamp(Math.round(rgb[0] * factor), 0, 255)},${clamp(Math.round(rgb[1] * factor), 0, 255)},${clamp(Math.round(rgb[2] * factor), 0, 255)})`;
+  }
+
+  // Materials: matte fabric, warm natural skin, hair, sneaker rubber, metallic bar
+  const MATS = {
+    skin:      { rgb: [204, 144, 106], spec: 0.24, shin: 18, rim: 0.26, sub: [132, 68, 48] },
+    skinDark:  { rgb: [182, 122, 86],  spec: 0.20, shin: 14, rim: 0.22, sub: [115, 58, 42] },
+    lip:       { rgb: [164, 96, 82],   spec: 0.22, shin: 20, rim: 0.14 },
+    stubble:   { rgb: [64, 48, 40],    spec: 0.08, shin: 8,  rim: 0.10 },
+    hair:      { rgb: [30, 25, 23],    spec: 0.30, shin: 28, rim: 0.24 },
+    eyeWhite:  { rgb: [232, 234, 238], spec: 0.55, shin: 50, rim: 0.10 },
+    eyeDark:   { rgb: [26, 22, 20],    spec: 0.70, shin: 64, rim: 0.10 },
+    shirt:     { rgb: [44, 56, 72],    spec: 0.08, shin: 8,  rim: 0.28 },
+    shirtFem:  { rgb: [54, 72, 92],    spec: 0.11, shin: 10, rim: 0.28 },
+    trim:      { rgb: [183, 255, 46],  spec: 0.22, shin: 18, rim: 0.22 },
+    shorts:    { rgb: [24, 30, 40],    spec: 0.06, shin: 6,  rim: 0.22 },
+    sock:      { rgb: [228, 233, 240], spec: 0.08, shin: 8,  rim: 0.18 },
+    shoeUpper: { rgb: [38, 46, 58],    spec: 0.16, shin: 14, rim: 0.22 },
+    shoeSole:  { rgb: [238, 242, 247], spec: 0.18, shin: 14, rim: 0.16 },
+    metal:     { rgb: [158, 170, 186], spec: 0.78, shin: 56, rim: 0.32 },
+    rubber:    { rgb: [28, 34, 44],    spec: 0.14, shin: 12, rim: 0.20 },
+    muscle:    { rgb: [224, 88, 62],   spec: 0.26, shin: 18, rim: 0.30 },
+    bone:      { rgb: [228, 232, 238], spec: 0.30, shin: 22, rim: 0.30 },
+  };
+
+  const LIGHT_KEY  = v3norm({ x:  0.52, y:  0.80, z:  0.66 });
+  const LIGHT_FILL = v3norm({ x: -0.78, y:  0.28, z:  0.42 });
+  const LIGHT_RIM  = v3norm({ x: -0.18, y:  0.58, z: -0.82 });
+
+  // Build an orthonormal local frame along bone axis (A -> B), aligned near desired forward direction
+  function segFrame(axisVec, hintFwd) {
+    const ax = v3norm(axisVec);
+    let proj = v3dot(hintFwd, ax);
+    let f = v3sub(hintFwd, v3mul(ax, proj));
+    if (v3len(f) < 1e-4) {
+      f = Math.abs(ax.x) < 0.8 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 };
+      f = v3sub(f, v3mul(ax, v3dot(f, ax)));
+    }
+    const fwd = v3norm(f);
+    const lat = v3norm(v3cross(ax, fwd));
+    return { ax, fwd, lat };
+  }
+
+  function makeRing(center, fwd, lat, rF, rL, nSides, sculptFn = null) {
+    const pts = [];
+    for (let j = 0; j < nSides; j++) {
+      const th = (Math.PI * 2 * j) / nSides;
+      const cf = Math.cos(th), sl = Math.sin(th);
+      let df = cf * rF;
+      let dl = sl * rL;
+      if (sculptFn) {
+        const mod = sculptFn(cf, sl);
+        df *= mod[0];
+        dl *= mod[1];
+      }
+      pts.push({
+        x: center.x + fwd.x * df + lat.x * dl,
+        y: center.y + fwd.y * df + lat.y * dl,
+        z: center.z + fwd.z * df + lat.z * dl,
+      });
+    }
+    return pts;
+  }
+
+  // Append a closed lofted segment (rings array, optional per-band materials & tint)
+  function pushLoft(faces, rings, bandMats, cap0Mat = null, cap1Mat = null, alpha = 1, tintRgb = null, tintAmt = 0) {
+    const N = rings[0].length;
+    const ringCen = (r) => {
+      let x = 0, y = 0, z = 0;
+      for (let i = 0; i < N; i++) { x += r[i].x; y += r[i].y; z += r[i].z; }
+      return { x: x / N, y: y / N, z: z / N };
+    };
+    const cens = rings.map(ringCen);
+    for (let k = 0; k < rings.length - 1; k++) {
+      const r0 = rings[k], r1 = rings[k + 1];
+      const cm = v3mul(v3add(cens[k], cens[k + 1]), 0.5);
+      const mat = Array.isArray(bandMats) ? bandMats[k] : bandMats;
+      for (let j = 0; j < N; j++) {
+        const jn = (j + 1) % N;
+        const p0 = r0[j], p1 = r0[jn], p2 = r1[jn], p3 = r1[j];
+        const fc = {
+          x: (p0.x + p1.x + p2.x + p3.x) * 0.25,
+          y: (p0.y + p1.y + p2.y + p3.y) * 0.25,
+          z: (p0.z + p1.z + p2.z + p3.z) * 0.25,
+        };
+        const n = v3cross(v3sub(p1, p0), v3sub(p2, p0));
+        const out = v3dot(n, v3sub(fc, cm)) >= 0;
+        const verts = out ? [p0, p1, p2, p3] : [p0, p3, p2, p1];
+        const normal = v3norm(out ? n : v3mul(n, -1));
+        faces.push({ verts, c: fc, n: normal, mat, alpha, tintRgb, tintAmt });
+      }
+    }
+    if (cap0Mat) {
+      const c0 = cens[0], outDir = v3norm(v3sub(c0, cens[1]));
+      for (let j = 0; j < N; j++) {
+        const jn = (j + 1) % N;
+        const p1 = rings[0][j], p2 = rings[0][jn];
+        const n = v3cross(v3sub(p1, c0), v3sub(p2, c0));
+        const out = v3dot(n, outDir) >= 0;
+        const verts = out ? [c0, p1, p2] : [c0, p2, p1];
+        const fc = { x: (c0.x + p1.x + p2.x) / 3, y: (c0.y + p1.y + p2.y) / 3, z: (c0.z + p1.z + p2.z) / 3 };
+        faces.push({ verts, c: fc, n: outDir, mat: cap0Mat, alpha, tintRgb, tintAmt });
+      }
+    }
+    if (cap1Mat) {
+      const last = rings.length - 1;
+      const c1 = cens[last], outDir = v3norm(v3sub(c1, cens[last - 1]));
+      for (let j = 0; j < N; j++) {
+        const jn = (j + 1) % N;
+        const p1 = rings[last][j], p2 = rings[last][jn];
+        const n = v3cross(v3sub(p1, c1), v3sub(p2, c1));
+        const out = v3dot(n, outDir) >= 0;
+        const verts = out ? [c1, p1, p2] : [c1, p2, p1];
+        const fc = { x: (c1.x + p1.x + p2.x) / 3, y: (c1.y + p1.y + p2.y) / 3, z: (c1.z + p1.z + p2.z) / 3 };
+        faces.push({ verts, c: fc, n: outDir, mat: cap1Mat, alpha, tintRgb, tintAmt });
+      }
+    }
+  }
+
+  function pushEllipsoid(faces, center, fwd, up, lat, rF, rU, rL, nLon, nLat, matFn, alpha = 1, tintRgb = null, tintAmt = 0, deformFn = null) {
+    const rings = [];
+    for (let i = 1; i < nLat; i++) {
+      const phi = -Math.PI * 0.5 + (Math.PI * i) / nLat;
+      const sp = Math.sin(phi), cp = Math.cos(phi);
+      const r = [];
+      for (let j = 0; j < nLon; j++) {
+        const th = (Math.PI * 2 * j) / nLon;
+        const ct = Math.cos(th), st = Math.sin(th);
+        let df = ct * cp * rF, du = sp * rU, dl = st * cp * rL;
+        if (deformFn) {
+          const d = deformFn(ct, st, sp, df, du, dl);
+          df = d[0]; du = d[1]; dl = d[2];
+        }
+        r.push({
+          x: center.x + fwd.x * df + up.x * du + lat.x * dl,
+          y: center.y + fwd.y * df + up.y * du + lat.y * dl,
+          z: center.z + fwd.z * df + up.z * du + lat.z * dl,
+        });
+      }
+      rings.push(r);
+    }
+    for (let k = 0; k < rings.length - 1; k++) {
+      const r0 = rings[k], r1 = rings[k + 1];
+      const spMid = Math.sin(-Math.PI * 0.5 + (Math.PI * (k + 1.5)) / nLat);
+      for (let j = 0; j < nLon; j++) {
+        const jn = (j + 1) % nLon;
+        const p0 = r0[j], p1 = r0[jn], p2 = r1[jn], p3 = r1[j];
+        const fc = { x: (p0.x + p1.x + p2.x + p3.x) * 0.25, y: (p0.y + p1.y + p2.y + p3.y) * 0.25, z: (p0.z + p1.z + p2.z + p3.z) * 0.25 };
+        const nRaw = v3cross(v3sub(p1, p0), v3sub(p2, p0));
+        const out = v3dot(nRaw, v3sub(fc, center)) >= 0;
+        const verts = out ? [p0, p1, p2, p3] : [p0, p3, p2, p1];
+        const n = v3norm(out ? nRaw : v3mul(nRaw, -1));
+        const thMid = (Math.PI * 2 * (j + 0.5)) / nLon;
+        const mat = typeof matFn === 'function' ? matFn(Math.cos(thMid), Math.sin(thMid), spMid) : matFn;
+        faces.push({ verts, c: fc, n, mat, alpha, tintRgb, tintAmt });
+      }
+    }
+    const bot = v3add(center, v3mul(up, -rU));
+    const top = v3add(center, v3mul(up,  rU));
+    for (let j = 0; j < nLon; j++) {
+      const jn = (j + 1) % nLon;
+      const thMid = (Math.PI * 2 * (j + 0.5)) / nLon;
+      const matB = typeof matFn === 'function' ? matFn(Math.cos(thMid), Math.sin(thMid), -0.95) : matFn;
+      const p1 = rings[0][j], p2 = rings[0][jn];
+      const nb = v3cross(v3sub(p1, bot), v3sub(p2, bot));
+      const ob = v3dot(nb, v3sub(bot, center)) >= 0;
+      faces.push({
+        verts: ob ? [bot, p1, p2] : [bot, p2, p1],
+        c: { x: (bot.x + p1.x + p2.x) / 3, y: (bot.y + p1.y + p2.y) / 3, z: (bot.z + p1.z + p2.z) / 3 },
+        n: v3norm(ob ? nb : v3mul(nb, -1)),
+        mat: matB, alpha, tintRgb, tintAmt,
+      });
+      const last = rings.length - 1;
+      const matT = typeof matFn === 'function' ? matFn(Math.cos(thMid), Math.sin(thMid), 0.95) : matFn;
+      const q1 = rings[last][j], q2 = rings[last][jn];
+      const nt = v3cross(v3sub(q1, top), v3sub(q2, top));
+      const ot = v3dot(nt, v3sub(top, center)) >= 0;
+      faces.push({
+        verts: ot ? [top, q1, q2] : [top, q2, q1],
+        c: { x: (top.x + q1.x + q2.x) / 3, y: (top.y + q1.y + q2.y) / 3, z: (top.z + q1.z + q2.z) / 3 },
+        n: v3norm(ot ? nt : v3mul(nt, -1)),
+        mat: matT, alpha, tintRgb, tintAmt,
+      });
+    }
+  }
+
+  function pushBox(faces, center, ax, fwd, lat, hx, hf, hl, mat, alpha = 1, tintRgb = null, tintAmt = 0) {
+    const corner = (sx, sf, sl) => ({
+      x: center.x + ax.x * sx * hx + fwd.x * sf * hf + lat.x * sl * hl,
+      y: center.y + ax.y * sx * hx + fwd.y * sf * hf + lat.y * sl * hl,
+      z: center.z + ax.z * sx * hx + fwd.z * sf * hf + lat.z * sl * hl,
+    });
+    const c = [
+      corner(-1,-1,-1), corner( 1,-1,-1), corner( 1, 1,-1), corner(-1, 1,-1),
+      corner(-1,-1, 1), corner( 1,-1, 1), corner( 1, 1, 1), corner(-1, 1, 1),
+    ];
+    const quads = [
+      [c[0], c[1], c[2], c[3], v3mul(lat, -1)],
+      [c[5], c[4], c[7], c[6], lat],
+      [c[4], c[0], c[3], c[7], v3mul(ax, -1)],
+      [c[1], c[5], c[6], c[2], ax],
+      [c[3], c[2], c[6], c[7], fwd],
+      [c[4], c[5], c[1], c[0], v3mul(fwd, -1)],
+    ];
+    for (const [p0, p1, p2, p3, n] of quads) {
+      faces.push({
+        verts: [p0, p1, p2, p3],
+        c: { x: (p0.x + p1.x + p2.x + p3.x) * 0.25, y: (p0.y + p1.y + p2.y + p3.y) * 0.25, z: (p0.z + p1.z + p2.z + p3.z) * 0.25 },
+        n, mat, alpha, tintRgb, tintAmt,
+      });
+    }
   }
 
   function build3DSkeleton(lm, exercise) {
-    // Convert normalized 2D side landmarks (0..1, floorY ~ 0.78) to centered world 3D coords
-    // World: X = left/right along body length, Y = UP (+ above floor), Z = depth (left/right anatomical width)
-    const S = exercise === 'bicepscurl' ? 3.55 : 3.2;
+    const isFem = state.cam3d.athlete === 'female';
+    const S = exercise === 'bicepscurl' ? 3.58 : 3.28;
     const floorY = exercise === 'pushup' ? 0.78 : exercise === 'glutebridge' ? 0.77 : 0.785;
     const cx = exercise === 'glutebridge' ? 0.52 : 0.48;
     const conv = (p, z = 0) => ({ x: (p.x - cx) * S, y: (floorY - p.y) * S, z });
 
+    const fScale = isFem ? 0.88 : 1.0;
     const hw = exercise === 'bicepscurl'
-      ? { sh: 0.25, el: 0.27, wr: 0.27, hip: 0.14, kn: 0.15, ak: 0.15 }
+      ? { sh: 0.255 * fScale, el: 0.275 * fScale, wr: 0.275 * fScale, hip: (isFem ? 0.148 : 0.138), kn: 0.148, ak: 0.148 }
       : exercise === 'glutebridge'
-        ? { sh: 0.22, el: 0.29, wr: 0.31, hip: 0.13, kn: 0.14, ak: 0.14 }
-        : { sh: 0.24, el: 0.34, wr: 0.29, hip: 0.13, kn: 0.11, ak: 0.11 };
+        ? { sh: 0.235 * fScale, el: 0.305 * fScale, wr: 0.325 * fScale, hip: (isFem ? 0.146 : 0.136), kn: 0.145, ak: 0.145 }
+        : { sh: 0.255 * fScale, el: 0.345 * fScale, wr: 0.295 * fScale, hip: (isFem ? 0.142 : 0.134), kn: 0.118, ak: 0.118 };
 
     const headC = conv(lm.head, 0);
     const shC   = conv(lm.shoulder, 0);
     const hipC  = conv(lm.hip, 0);
-    const neckC = {
-      x: lerp(shC.x, headC.x, 0.42),
-      y: lerp(shC.y, headC.y, 0.42),
-      z: 0,
-    };
+    const neckC = { x: lerp(shC.x, headC.x, 0.36), y: lerp(shC.y, headC.y, 0.36), z: 0 };
 
     return {
-      head: headC,
-      neck: neckC,
-      chest: shC,
-      pelvis: hipC,
-      shL: conv(lm.shoulder,  hw.sh),
-      shR: conv(lm.shoulder, -hw.sh),
-      elL: conv(lm.elbow,     hw.el),
-      elR: conv(lm.elbow,    -hw.el),
-      wrL: conv(lm.wrist,     hw.wr),
-      wrR: conv(lm.wrist,    -hw.wr),
-      hipL: conv(lm.hip,      hw.hip),
-      hipR: conv(lm.hip,     -hw.hip),
-      knL: conv(lm.knee,      hw.kn),
-      knR: conv(lm.knee,     -hw.kn),
-      akL: conv(lm.ankle,     hw.ak),
-      akR: conv(lm.ankle,    -hw.ak),
+      head: headC, neck: neckC, chest: shC, pelvis: hipC,
+      shL: conv(lm.shoulder,  hw.sh), shR: conv(lm.shoulder, -hw.sh),
+      elL: conv(lm.elbow,     hw.el), elR: conv(lm.elbow,    -hw.el),
+      wrL: conv(lm.wrist,     hw.wr), wrR: conv(lm.wrist,    -hw.wr),
+      hipL: conv(lm.hip,      hw.hip), hipR: conv(lm.hip,     -hw.hip),
+      knL: conv(lm.knee,      hw.kn), knR: conv(lm.knee,     -hw.kn),
+      akL: conv(lm.ankle,     hw.ak), akR: conv(lm.ankle,    -hw.ak),
+      hw,
     };
   }
 
@@ -3979,67 +4209,425 @@
     const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
     const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
     const dist = 3.55 / cam.zoom;
-    const fov = Math.min(w, h) * 0.94;
-    return (pt) => {
-      const px = pt.x, py = pt.y - targetY, pz = pt.z;
-      // Rotate around Y axis (yaw — unlimited 360°)
-      const x1 = px * cy - pz * sy;
-      const z1 = px * sy + pz * cy;
-      // Rotate around X axis (pitch)
-      const y2 = py * cp - z1 * sp;
-      const z2 = py * sp + z1 * cp + dist;
-      if (z2 < 0.25) return null;
-      const s = fov / z2;
-      return { x: w * 0.5 + x1 * s, y: h * 0.52 - y2 * s, z: z2, s };
+    const fov = Math.min(w, h) * 0.96;
+    // Exact world-space camera eye position for accurate backface culling & Blinn-Phong specular!
+    const eye = {
+      x: dist * cp * sy,
+      y: targetY + dist * sp,
+      z: dist * cp * cy,
     };
+    return {
+      eye,
+      project: (pt) => {
+        const px = pt.x, py = pt.y - targetY, pz = pt.z;
+        const x1 = px * cy - pz * sy;
+        const z1 = px * sy + pz * cy;
+        const y2 = py * cp - z1 * sp;
+        const z2 = py * sp + z1 * cp + dist;
+        if (z2 < 0.25) return null;
+        const s = fov / z2;
+        return { x: w * 0.5 + x1 * s, y: h * 0.52 - y2 * s, z: z2, s };
+      },
+    };
+  }
+
+  function buildRealHumanMesh(j3, exercise) {
+    const faces = [];
+    const cam = state.cam3d;
+    const isFem = cam.athlete === 'female';
+    const isBridge = exercise === 'glutebridge';
+    const isCurl   = exercise === 'bicepscurl';
+    const isXray   = cam.viewMode === 'xray';
+    const isMuscle = cam.viewMode === 'muscle';
+    const bodyAlpha = isXray ? 0.30 : 1.0;
+
+    // Localized soft fault highlight colors (NEVER replaces body with neon wireframe!)
+    const activeCodes = new Set([...formCoach.active.entries()].filter(([, e]) => e.active).map(([c]) => c));
+    const RED_TINT = [255, 68, 82];
+    const AMB_TINT = [255, 160, 36];
+
+    let torsoTint = null, torsoAmt = 0;
+    let legTint   = null, legAmt   = 0;
+    let armTint   = null, armAmt   = 0;
+    let headTint  = null, headAmt  = 0;
+
+    if (activeCodes.has('HIP_SAG') || activeCodes.has('HIP_PIKE') || activeCodes.has('OVER_ARCH') || activeCodes.has('BACK_SWAY')) {
+      torsoTint = RED_TINT; torsoAmt = 0.38;
+    }
+    if (activeCodes.has('KNEE_BEND')) {
+      legTint = RED_TINT; legAmt = 0.42;
+    } else if (activeCodes.has('FEET_FAR') || activeCodes.has('FEET_CLOSE')) {
+      legTint = AMB_TINT; legAmt = 0.34;
+    }
+    if (activeCodes.has('ELBOW_DRIFT')) {
+      armTint = RED_TINT; armAmt = 0.42;
+    }
+    if (activeCodes.has('HEAD_LIFT')) {
+      headTint = AMB_TINT; headAmt = 0.38;
+    }
+
+    // Exercise-specific primary muscle highlights when Muscles mode is active
+    const shirtBase = isFem ? MATS.shirtFem : MATS.shirt;
+    const chestMat  = isMuscle && !isBridge && !isCurl ? MATS.muscle : shirtBase;
+    const gluteMat  = isMuscle && isBridge ? MATS.muscle : MATS.shorts;
+    const hamMat    = isMuscle && isBridge ? MATS.muscle : MATS.skin;
+    const bicepMat  = isMuscle && isCurl ? MATS.muscle : MATS.skin;
+    const triMat    = isMuscle && !isBridge && !isCurl ? MATS.muscle : MATS.skin;
+
+    // Ground the whole skeleton gently so palms/feet sit RIGHT ON the mat (y=0.015)
+    let minGround = 99;
+    if (isCurl) {
+      minGround = Math.min(j3.akL.y, j3.akR.y) - 0.088;
+    } else if (isBridge) {
+      minGround = Math.min(j3.akL.y, j3.akR.y) - 0.072;
+    } else {
+      minGround = Math.min(j3.wrL.y, j3.wrR.y, j3.akL.y, j3.akR.y) - 0.036;
+    }
+    const yShift = 0.012 - minGround;
+    if (Math.abs(yShift) > 0.002) {
+      for (const key of Object.keys(j3)) {
+        if (j3[key] && typeof j3[key].y === 'number') j3[key] = { x: j3[key].x, y: j3[key].y + yShift, z: j3[key].z };
+      }
+    }
+
+    // Anatomical anterior (chest/face/knees/toes) world hint direction per exercise
+    const torsoHintFwd = isBridge ? { x: 0, y: 1, z: 0 }
+      : isCurl ? { x: 1, y: 0, z: 0 }
+      : { x: 0, y: -1, z: 0 };
+
+    const torsoAxis = v3sub(j3.chest, j3.pelvis);
+    const tF = segFrame(torsoAxis, torsoHintFwd);
+    // Extend pelvis slightly behind hip joint for real rounded glutes, extend chest slightly forward for collar
+    const pBase = v3add(j3.pelvis, v3mul(tF.ax, -0.09));
+    const pTop  = v3add(j3.chest,  v3mul(tF.ax,  0.075));
+
+    // ---- 1. SCULPTED TORSO (Glutes / Shorts -> Waist -> Abs -> Chest/Pecs -> Traps) ----
+    const torsoStations = [
+      // [t along pBase->pTop, rFwd, rLat, gluteBoost, pecBoost]
+      [0.00, 0.135, (isFem ? 0.185 : 0.165), 0.18, 0.00], // lower glutes
+      [0.14, 0.162, (isFem ? 0.228 : 0.205), 0.34, 0.00], // glute peak
+      [0.27, 0.150, (isFem ? 0.214 : 0.195), 0.14, 0.00], // iliac crest / shorts waistband
+      [0.42, 0.138, (isFem ? 0.164 : 0.182), 0.00, 0.04], // tapered athletic waist
+      [0.57, 0.150, (isFem ? 0.182 : 0.208), 0.00, 0.06], // lower ribcage / abs
+      [0.73, 0.172, (isFem ? 0.210 : 0.244), 0.02, (isFem ? 0.22 : 0.15)], // chest / pecs / lats
+      [0.87, 0.160, (isFem ? 0.222 : 0.258), 0.03, 0.08], // upper chest / shoulders
+      [1.00, 0.092, (isFem ? 0.118 : 0.132), 0.00, 0.00], // collar / neck base
+    ];
+    const N_TORSO = 14;
+    const torsoRings = torsoStations.map(([t, rF, rL, gB, pB]) => {
+      const c = v3lerp(pBase, pTop, t);
+      return makeRing(c, tF.fwd, tF.lat, rF, rL, N_TORSO, (cf, sl) => {
+        let mf = 1.0, ml = 1.0;
+        // Slightly flatten chest & abs anteriorly, round ribcage slightly wider laterally
+        if (cf > 0 && pB > 0) mf += pB * Math.pow(cf, 0.9) * (1 - 0.18 * sl * sl);
+        if (cf < 0 && gB > 0) mf += gB * Math.pow(-cf, 1.0) * (0.85 + 0.35 * Math.abs(sl)); // dual glute cheeks!
+        if (cf < 0 && t > 0.45 && t < 0.85) mf -= 0.04 * (1 - Math.abs(sl)); // subtle spine groove
+        // Slight superellipse broadening for athletic torso shoulders/waist
+        ml *= (0.98 + 0.05 * Math.abs(cf));
+        return [mf, ml];
+      });
+    });
+    const torsoBandMats = [
+      gluteMat,       // 0->1 glutes (shorts)
+      gluteMat,       // 1->2 glute->waistband (shorts)
+      MATS.trim,      // 2->3 subtle lime athletic waistband edge? Keep understated dark shorts -> tank transition!
+      shirtBase,      // 3->4 lower shirt / abs
+      chestMat,       // 4->5 mid ribs
+      chestMat,       // 5->6 chest/pecs/lats
+      MATS.skin,      // 6->7 bare collarbones / traps (sleeveless tank scoop!)
+    ];
+    // Actually swap thin waistband stripe to dark shorts so it reads classy and realistic!
+    torsoBandMats[2] = MATS.shoeUpper;
+    pushLoft(faces, torsoRings, torsoBandMats, gluteMat, MATS.skin, bodyAlpha, torsoTint, torsoAmt);
+
+    // Subtle fitted sleeveless tank shoulder straps over clavicle (male tank / female racerback look)
+    [-1, 1].forEach((side) => {
+      const shMid = v3lerp(j3.chest, side > 0 ? j3.shL : j3.shR, 0.72);
+      pushEllipsoid(faces, v3add(shMid, v3mul(tF.ax, 0.025)), tF.fwd, tF.ax, tF.lat, 0.115, 0.072, 0.048, 8, 5, shirtBase, bodyAlpha, torsoTint, torsoAmt * 0.5);
+    });
+
+    // ---- 2. NECK & SCULPTED HUMAN HEAD (Hair / Ears / Eyes / Nose / Jaw / Stubble) ----
+    const headAx   = v3norm(v3sub(j3.head, j3.neck));
+    const hF       = segFrame(headAx, torsoHintFwd);
+    const neckR0 = v3add(j3.chest, v3mul(tF.ax, 0.04));
+    const neckR1 = v3lerp(neckR0, j3.head, 0.62);
+    const neckRings = [
+      makeRing(neckR0, hF.fwd, hF.lat, isFem ? 0.072 : 0.084, isFem ? 0.068 : 0.082, 10),
+      makeRing(v3lerp(neckR0, neckR1, 0.55), hF.fwd, hF.lat, isFem ? 0.064 : 0.076, isFem ? 0.060 : 0.072, 10),
+      makeRing(neckR1, hF.fwd, hF.lat, isFem ? 0.062 : 0.072, isFem ? 0.058 : 0.068, 10),
+    ];
+    pushLoft(faces, neckRings, MATS.skin, MATS.skin, MATS.skin, bodyAlpha, headTint, headAmt);
+
+    // Center head slightly above top of neck
+    const headCenter = v3add(j3.head, v3mul(hF.ax, 0.032));
+    const hrF = isFem ? 0.132 : 0.142;
+    const hrU = isFem ? 0.160 : 0.172;
+    const hrL = isFem ? 0.114 : 0.124;
+
+    pushEllipsoid(
+      faces, headCenter, hF.fwd, hF.ax, hF.lat, hrF, hrU, hrL, 14, 9,
+      (ct, st, sp) => {
+        // Authentic dark hair cap over top, crown, upper temples & back nape
+        if (sp > 0.44) return MATS.hair;
+        if (ct < -0.18 && sp > -0.35) return MATS.hair;
+        if (ct >= -0.18 && ct < 0.25 && sp > 0.10 + (ct + 0.18) * 0.72) return MATS.hair;
+        // Subtle natural beard / jaw stubble shadow on male model
+        if (!isFem && ct > 0.22 && sp < -0.34 && Math.abs(st) < 0.78) return MATS.stubble;
+        // Subtle lips line
+        if (ct > 0.74 && sp > -0.52 && sp < -0.30 && Math.abs(st) < 0.34) return MATS.lip;
+        return MATS.skin;
+      },
+      bodyAlpha, headTint, headAmt,
+      (ct, st, sp, df, du, dl) => {
+        // Sculpt jaw/chin taper anteriorly & rounded cranium posteriorly
+        let f = df, u = du, l = dl;
+        if (sp < 0) {
+          const jt = 0.72 + 0.28 * (sp + 1);
+          l *= jt;
+          if (ct > 0) f *= (0.86 + 0.18 * (sp + 1));
+          if (ct > 0.6 && sp < -0.55) f += 0.015; // chin prominence
+        }
+        if (ct < -0.3 && sp > 0.05) f -= 0.012; // occipital cranium fullness
+        return [f, u, l];
+      }
+    );
+
+    // Sculpted hair volume cap (slightly proud of skull so hairstyle reads lush & real)
+    const hairCrown = v3add(headCenter, v3mul(hF.ax, 0.025));
+    pushEllipsoid(faces, hairCrown, hF.fwd, hF.ax, hF.lat, hrF * 1.03, hrU * 0.94, hrL * 1.04, 12, 6,
+      MATS.hair, bodyAlpha, null, 0,
+      (ct, st, sp, df, du, dl) => {
+        // Trim hair off the face side
+        if (ct > 0.25 && sp < 0.36) return [df * 0.70, du, dl * 0.85];
+        return [df, sp < -0.25 ? du * 0.55 : du, dl];
+      }
+    );
+
+    // Ponytail for Female athlete model
+    if (isFem) {
+      const ptStart = v3add(v3add(headCenter, v3mul(hF.fwd, -hrF * 0.95)), v3mul(hF.ax, 0.045));
+      const ptMid   = v3add(v3add(ptStart, v3mul(hF.fwd, -0.09)), v3mul(hF.ax, -0.07));
+      const ptEnd   = v3add(v3add(ptMid, v3mul(hF.fwd, -0.05)), v3mul(hF.ax, -0.14));
+      const ptF = segFrame(v3sub(ptEnd, ptStart), hF.fwd);
+      pushLoft(faces, [
+        makeRing(ptStart, ptF.fwd, ptF.lat, 0.042, 0.042, 8),
+        makeRing(ptMid,   ptF.fwd, ptF.lat, 0.054, 0.048, 8),
+        makeRing(ptEnd,   ptF.fwd, ptF.lat, 0.018, 0.018, 8),
+      ], MATS.hair, MATS.hair, MATS.hair, bodyAlpha);
+    }
+
+    // Ears, sculpted nose bridge, eyebrows & realistic eyes
+    [-1, 1].forEach((side) => {
+      const earPos = v3add(headCenter, v3add(v3mul(hF.lat, side * hrL * 0.98), v3mul(hF.fwd, -0.012)));
+      pushEllipsoid(faces, earPos, hF.fwd, hF.ax, hF.lat, 0.022, 0.036, 0.016, 6, 4, MATS.skinDark, bodyAlpha, headTint, headAmt);
+
+      const eyePos = v3add(headCenter, v3add(v3mul(hF.fwd, hrF * 0.88), v3add(v3mul(hF.ax, 0.016), v3mul(hF.lat, side * 0.044))));
+      pushEllipsoid(faces, eyePos, hF.fwd, hF.ax, hF.lat, 0.016, 0.015, 0.019, 6, 4, MATS.eyeWhite, bodyAlpha);
+      const pupilPos = v3add(eyePos, v3mul(hF.fwd, 0.012));
+      pushEllipsoid(faces, pupilPos, hF.fwd, hF.ax, hF.lat, 0.008, 0.009, 0.010, 6, 3, MATS.eyeDark, bodyAlpha);
+
+      const browPos = v3add(headCenter, v3add(v3mul(hF.fwd, hrF * 0.94), v3add(v3mul(hF.ax, 0.042), v3mul(hF.lat, side * 0.044))));
+      pushBox(faces, browPos, hF.ax, hF.fwd, hF.lat, 0.008, 0.009, 0.024, MATS.hair, bodyAlpha);
+    });
+    const nosePos = v3add(headCenter, v3add(v3mul(hF.fwd, hrF * 1.03), v3mul(hF.ax, -0.016)));
+    pushBox(faces, nosePos, hF.ax, hF.fwd, hF.lat, 0.028, 0.020, 0.014, MATS.skin, bodyAlpha, headTint, headAmt);
+
+    // ---- 3. BILATERAL ARMS (Deltoid Cap -> Biceps/Triceps -> Elbow -> Forearm -> Hand + Dumbbell) ----
+    const curElbow = state.lastAngles.elbow !== null ? state.lastAngles.elbow : 160;
+    const bicepsFlex = isCurl ? clamp((155 - curElbow) / 110, 0, 1) : clamp((160 - curElbow) / 100, 0, 0.5);
+
+    const buildArm = (sh, el, wr, side) => {
+      // Rounded deltoid cap overlapping torso socket
+      const dR = isFem ? 0.068 : 0.082;
+      pushEllipsoid(faces, sh, tF.fwd, tF.ax, tF.lat, dR * 1.04, dR * 1.08, dR * 0.96, 9, 6,
+        (isMuscle && !isBridge && !isCurl) ? MATS.muscle : MATS.skin,
+        bodyAlpha, armTint, armAmt);
+
+      // Upper arm (shoulder -> elbow) with dynamic biceps peak bulge!
+      const uaAx = v3sub(el, sh);
+      const uaHint = isCurl ? { x: 1, y: 0, z: 0 } : isBridge ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 };
+      const uaF = segFrame(uaAx, uaHint);
+      const armBase = isFem ? 0.050 : 0.062;
+      const uaStations = [
+        [0.00, armBase * 1.15, armBase * 1.02, 0.00],
+        [0.28, armBase * 1.02, armBase * 0.94, 0.14],
+        [0.54, armBase * (1.0 + 0.24 * bicepsFlex), armBase * (0.94 + 0.08 * bicepsFlex), 0.30 * bicepsFlex], // dynamic biceps peak!
+        [0.78, armBase * 0.92, armBase * 0.88, 0.06],
+        [1.00, armBase * 0.80, armBase * 0.78, 0.00],
+      ];
+      const uaRings = uaStations.map(([t, rF, rL, bPeak]) =>
+        makeRing(v3lerp(sh, el, t), uaF.fwd, uaF.lat, rF, rL, 10, (cf) => {
+          return [cf > 0 ? 1 + bPeak * cf : 1.0, 1.0];
+        })
+      );
+      pushLoft(faces, uaRings, [bicepMat, bicepMat, isMuscle && !isBridge ? (isCurl ? MATS.muscle : triMat) : MATS.skin, MATS.skin], MATS.skin, MATS.skin, bodyAlpha, armTint, armAmt);
+
+      // Elbow joint cap (smooth transition)
+      pushEllipsoid(faces, el, uaF.fwd, uaF.ax, uaF.lat, armBase * 0.78, armBase * 0.78, armBase * 0.78, 8, 5, MATS.skinDark, bodyAlpha, armTint, armAmt);
+
+      // Forearm (elbow -> wrist) tapered muscular brachioradialis
+      const faAx = v3sub(wr, el);
+      const faF = segFrame(faAx, uaF.fwd);
+      const faBase = isFem ? 0.041 : 0.050;
+      const faRings = [
+        makeRing(el,                       faF.fwd, faF.lat, faBase * 1.02, faBase * 0.96, 10),
+        makeRing(v3lerp(el, wr, 0.26),     faF.fwd, faF.lat, faBase * 1.12, faBase * 1.00, 10),
+        makeRing(v3lerp(el, wr, 0.62),     faF.fwd, faF.lat, faBase * 0.86, faBase * 0.78, 10),
+        makeRing(wr,                       faF.fwd, faF.lat, faBase * 0.64, faBase * 0.82, 10),
+      ];
+      pushLoft(faces, faRings, MATS.skin, MATS.skin, MATS.skin, bodyAlpha, armTint, armAmt);
+
+      // Sculpted Hand + Dumbbell
+      if (isCurl) {
+        // Gripped fist around knurled steel dumbbell handle
+        pushEllipsoid(faces, wr, faF.fwd, faF.ax, faF.lat, 0.052, 0.046, 0.058, 8, 5, MATS.skin, bodyAlpha, armTint, armAmt);
+        const hBar = 0.145;
+        const barA = v3add(wr, { x: 0, y: 0, z: -hBar });
+        const barB = v3add(wr, { x: 0, y: 0, z:  hBar });
+        const bF = segFrame({ x: 0, y: 0, z: 1 }, { x: 1, y: 0, z: 0 });
+        pushLoft(faces, [
+          makeRing(barA, bF.fwd, bF.lat, 0.022, 0.022, 8),
+          makeRing(barB, bF.fwd, bF.lat, 0.022, 0.022, 8),
+        ], MATS.metal, MATS.metal, MATS.metal, 1.0);
+        // Hex rubber dumbbell plates on both sides
+        [-1, 1].forEach((ps) => {
+          const pIn  = v3add(wr, { x: 0, y: 0, z: ps * 0.072 });
+          const pOut = v3add(wr, { x: 0, y: 0, z: ps * 0.142 });
+          pushLoft(faces, [
+            makeRing(pIn,  bF.fwd, bF.lat, 0.088, 0.088, 6),
+            makeRing(pOut, bF.fwd, bF.lat, 0.088, 0.088, 6),
+          ], MATS.rubber, MATS.rubber, MATS.rubber, 1.0);
+          // Subtle metallic center collar ring on outer face
+          const capOut = v3add(wr, { x: 0, y: 0, z: ps * 0.146 });
+          pushLoft(faces, [
+            makeRing(pOut,   bF.fwd, bF.lat, 0.036, 0.036, 6),
+            makeRing(capOut, bF.fwd, bF.lat, 0.032, 0.032, 6),
+          ], MATS.trim, null, MATS.trim, 1.0);
+        });
+      } else {
+        // Flat palm & splayed fingers resting naturally on the mat
+        const handFwd = { x: 1, y: 0, z: 0 };
+        const handUp  = { x: 0, y: 1, z: 0 };
+        const handLat = { x: 0, y: 0, z: 1 };
+        const palmCtr = { x: wr.x + 0.055, y: Math.max(0.024, wr.y - 0.012), z: wr.z };
+        pushBox(faces, palmCtr, handFwd, handUp, handLat, 0.072, 0.018, 0.044, MATS.skin, bodyAlpha, armTint, armAmt);
+      }
+    };
+    buildArm(j3.shL, j3.elL, j3.wrL,  1);
+    buildArm(j3.shR, j3.elR, j3.wrR, -1);
+
+    // ---- 4. BILATERAL LEGS (Shorts Cuff -> Quad/Ham -> Knee -> Calf -> Crew Sock -> Athletic Sneaker) ----
+    const buildLeg = (hip, kn, ak, side) => {
+      const thighAx = v3sub(kn, hip);
+      const legHint = isBridge ? { x: 1, y: 0.6, z: 0 } : isCurl ? { x: 1, y: 0, z: 0 } : { x: 0, y: -1, z: 0 };
+      const thF = segFrame(thighAx, legHint);
+      const thBase = isFem ? 0.094 : 0.098;
+      // Seamless shorts upper thigh transitioning to sculpted bare skin mid-thigh
+      const thRings = [
+        makeRing(v3add(hip, v3mul(thF.ax, -0.02)), thF.fwd, thF.lat, thBase * 1.12, thBase * 1.06, 10),
+        makeRing(v3lerp(hip, kn, 0.24),            thF.fwd, thF.lat, thBase * 1.08, thBase * 1.02, 10),
+        makeRing(v3lerp(hip, kn, 0.44),            thF.fwd, thF.lat, thBase * 0.96, thBase * 0.92, 10), // shorts hem
+        makeRing(v3lerp(hip, kn, 0.47),            thF.fwd, thF.lat, thBase * 0.88, thBase * 0.84, 10), // bare quad skin
+        makeRing(v3lerp(hip, kn, 0.78),            thF.fwd, thF.lat, thBase * 0.76, thBase * 0.72, 10),
+        makeRing(kn,                               thF.fwd, thF.lat, thBase * 0.66, thBase * 0.64, 10),
+      ];
+      pushLoft(faces, thRings, [MATS.shorts, MATS.shorts, MATS.shorts, hamMat, MATS.skin], MATS.shorts, MATS.skin, bodyAlpha, legTint, legAmt);
+
+      // Knee joint cap (patella)
+      pushEllipsoid(faces, kn, thF.fwd, thF.ax, thF.lat, thBase * 0.68, thBase * 0.68, thBase * 0.65, 8, 5, MATS.skinDark, bodyAlpha, legTint, legAmt);
+
+      // Shin & sculpted calf muscle bulge -> crew sock cuff -> ankle
+      const shAx = v3sub(ak, kn);
+      const shF = segFrame(shAx, thF.fwd);
+      const shBase = isFem ? 0.056 : 0.062;
+      const shRings = [
+        makeRing(kn,                        shF.fwd, shF.lat, shBase * 1.02, shBase * 0.98, 10),
+        makeRing(v3lerp(kn, ak, 0.28),      shF.fwd, shF.lat, shBase * 1.18, shBase * 1.08, 10, (cf) => [cf < 0 ? 1.24 : 0.92, 1.0]), // calf bulge!
+        makeRing(v3lerp(kn, ak, 0.56),      shF.fwd, shF.lat, shBase * 0.90, shBase * 0.84, 10),
+        makeRing(v3lerp(kn, ak, 0.78),      shF.fwd, shF.lat, shBase * 0.72, shBase * 0.68, 10), // sock top
+        makeRing(ak,                        shF.fwd, shF.lat, shBase * 0.74, shBase * 0.68, 10), // sock ankle
+      ];
+      pushLoft(faces, shRings, [MATS.skin, MATS.skin, MATS.skin, MATS.sock], MATS.skin, MATS.sock, bodyAlpha, legTint, legAmt);
+
+      // Multi-part sculpted athletic sneaker
+      const isFlatFoot = isBridge || isCurl;
+      const shoeDir = isBridge ? { x: 1, y: 0, z: 0 }
+        : isCurl ? { x: Math.cos(side * 0.12), y: 0, z: Math.sin(side * 0.12) }
+        : { x: -0.18, y: 0.98, z: 0 }; // push-up: heel rises UP & slightly back, toe planted on mat
+      // For push-up: midsole faces backward (-X), laces/upper face forward (+X) under shin
+      const sF = segFrame(shoeDir, isFlatFoot ? { x: 0, y: 1, z: 0 } : { x: 1, y: 0, z: 0 });
+      const soleBase = isFlatFoot
+        ? { x: ak.x, y: Math.max(0.014, ak.y - 0.068), z: ak.z }
+        : { x: ak.x - 0.012, y: Math.max(0.022, ak.y - 0.055), z: ak.z };
+
+      const toePos  = v3add(soleBase, v3mul(sF.ax, isFlatFoot ? 0.21 : 0.145));
+      const heelPos = v3add(soleBase, v3mul(sF.ax, isFlatFoot ? -0.055 : -0.025));
+      const shoeHalf = isFlatFoot ? 0.142 : 0.105;
+      // White cushioned midsole (sits under upper for flat feet, faces backward -X for tucked push-up toe)
+      const soleCtr = isFlatFoot
+        ? v3lerp(heelPos, toePos, 0.5)
+        : v3add(v3lerp(heelPos, toePos, 0.5), v3mul(sF.fwd, -0.036));
+      pushBox(faces, soleCtr, sF.ax, sF.fwd, sF.lat,
+        shoeHalf, 0.022, 0.058, MATS.shoeSole, bodyAlpha, legTint, legAmt * 0.4);
+      // Dark athletic upper sculpted over midsole
+      const upCtr = isFlatFoot
+        ? v3add(v3lerp(heelPos, toePos, 0.46), v3mul(sF.fwd, 0.044))
+        : v3add(v3lerp(heelPos, toePos, 0.48), v3mul(sF.fwd, 0.018));
+      pushEllipsoid(faces, upCtr, sF.fwd, sF.ax, sF.lat, 0.056, shoeHalf, 0.056, 10, 6,
+        (ct, st, sp) => (sp < -0.68 && ct > 0 ? MATS.trim : MATS.shoeUpper), bodyAlpha, legTint, legAmt * 0.5);
+    };
+    buildLeg(j3.hipL, j3.knL, j3.akL,  1);
+    buildLeg(j3.hipR, j3.knR, j3.akR, -1);
+
+    return faces;
   }
 
   function render3DScene(targetCtx, w, h, lm, exercise, nowMs) {
     const cam = state.cam3d;
-    // Soft studio radial gradient backdrop
-    const bg = targetCtx.createRadialGradient(w * 0.5, h * 0.36, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
-    bg.addColorStop(0, '#162235');
-    bg.addColorStop(0.62, '#0c121c');
-    bg.addColorStop(1, '#06080d');
+    const isXray = cam.viewMode === 'xray';
+    const isMuscle = cam.viewMode === 'muscle';
+
+    // Crisp athletic photography studio gradient backdrop
+    const bg = targetCtx.createRadialGradient(w * 0.5, h * 0.34, 30, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+    bg.addColorStop(0, '#1e2838');
+    bg.addColorStop(0.55, '#101621');
+    bg.addColorStop(1, '#070a0f');
     targetCtx.fillStyle = bg;
     targetCtx.fillRect(0, 0, w, h);
 
-    const targetY = exercise === 'bicepscurl' ? 0.94 : 0.36;
-    const proj = makeProjector(w, h, cam, targetY);
+    const targetY = exercise === 'bicepscurl' ? 0.96 : 0.36;
+    const projObj = makeProjector(w, h, cam, targetY);
+    const proj = projObj.project;
+    const eye  = projObj.eye;
 
-    // 1. Perspective 3D Floor Grid
+    // 1. Perspective Studio Floor Grid
     targetCtx.save();
-    const gridHalf = 2.4;
-    const gridStep = 0.4;
+    const gridHalf = 2.4, gridStep = 0.4;
     targetCtx.lineWidth = 1;
     for (let g = -gridHalf; g <= gridHalf + 0.001; g += gridStep) {
-      const a1 = proj({ x: g, y: 0, z: -gridHalf });
-      const b1 = proj({ x: g, y: 0, z:  gridHalf });
+      const a1 = proj({ x: g, y: 0, z: -gridHalf }), b1 = proj({ x: g, y: 0, z: gridHalf });
       if (a1 && b1) {
-        targetCtx.strokeStyle = Math.abs(g) < 0.01 ? 'rgba(34,211,238,0.22)' : 'rgba(255,255,255,0.055)';
+        targetCtx.strokeStyle = Math.abs(g) < 0.01 ? 'rgba(34,211,238,0.18)' : 'rgba(255,255,255,0.045)';
         targetCtx.beginPath(); targetCtx.moveTo(a1.x, a1.y); targetCtx.lineTo(b1.x, b1.y); targetCtx.stroke();
       }
-      const a2 = proj({ x: -gridHalf, y: 0, z: g });
-      const b2 = proj({ x:  gridHalf, y: 0, z: g });
+      const a2 = proj({ x: -gridHalf, y: 0, z: g }), b2 = proj({ x: gridHalf, y: 0, z: g });
       if (a2 && b2) {
-        targetCtx.strokeStyle = Math.abs(g) < 0.01 ? 'rgba(34,211,238,0.22)' : 'rgba(255,255,255,0.055)';
+        targetCtx.strokeStyle = Math.abs(g) < 0.01 ? 'rgba(34,211,238,0.18)' : 'rgba(255,255,255,0.045)';
         targetCtx.beginPath(); targetCtx.moveTo(a2.x, a2.y); targetCtx.lineTo(b2.x, b2.y); targetCtx.stroke();
       }
     }
 
-    // 2. 3D Exercise Mat
-    const matW = exercise === 'bicepscurl' ? 0.95 : 1.25;
-    const matD = 0.56;
+    // 2. Sculpted Exercise Mat
+    const matW = exercise === 'bicepscurl' ? 0.92 : 1.28;
+    const matD = 0.60;
     const mc = [
-      proj({ x: -matW, y: 0.006, z: -matD }),
-      proj({ x:  matW, y: 0.006, z: -matD }),
-      proj({ x:  matW, y: 0.006, z:  matD }),
-      proj({ x: -matW, y: 0.006, z:  matD }),
+      proj({ x: -matW, y: 0.006, z: -matD }), proj({ x:  matW, y: 0.006, z: -matD }),
+      proj({ x:  matW, y: 0.006, z:  matD }), proj({ x: -matW, y: 0.006, z:  matD }),
     ];
     if (mc.every(Boolean)) {
-      targetCtx.fillStyle = 'rgba(13, 21, 34, 0.92)';
-      targetCtx.strokeStyle = 'rgba(183, 255, 46, 0.42)';
-      targetCtx.lineWidth = 2;
+      targetCtx.fillStyle = 'rgba(18, 24, 34, 0.95)';
+      targetCtx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      targetCtx.lineWidth = 1.6;
       targetCtx.beginPath();
       targetCtx.moveTo(mc[0].x, mc[0].y);
       for (let i = 1; i < 4; i++) targetCtx.lineTo(mc[i].x, mc[i].y);
@@ -4048,220 +4636,157 @@
       targetCtx.stroke();
     }
 
-    // 3. Soft directional ground contact shadow under torso/legs
-    const j3 = build3DSkeleton(lm, exercise);
-    const shPoints = [j3.chest, j3.pelvis, j3.knL, j3.knR, j3.akL, j3.akR, j3.wrL, j3.wrR];
-    const shadowPoly = [];
-    for (const sp of shPoints) {
-      const p = proj({ x: sp.x, y: 0.012, z: sp.z });
-      if (p) shadowPoly.push(p);
+    // 3. Form Status Floor Ring (clean subtle feedback without ruining human realism!)
+    const ringCol = state.liveFormScore >= 82 ? '#b7ff2e' : state.liveFormScore >= 60 ? '#ff9f1c' : '#ff4757';
+    const ringRx = exercise === 'bicepscurl' ? 0.62 : 1.05;
+    const ringRz = exercise === 'bicepscurl' ? 0.62 : 0.48;
+    targetCtx.strokeStyle = ringCol;
+    targetCtx.lineWidth = 2.6;
+    targetCtx.globalAlpha = 0.55;
+    targetCtx.beginPath();
+    let started = false;
+    for (let i = 0; i <= 36; i++) {
+      const a = (Math.PI * 2 * i) / 36;
+      const p = proj({ x: Math.cos(a) * ringRx, y: 0.014, z: Math.sin(a) * ringRz });
+      if (!p) continue;
+      if (!started) { targetCtx.moveTo(p.x, p.y); started = true; }
+      else targetCtx.lineTo(p.x, p.y);
     }
-    if (shadowPoly.length) {
-      targetCtx.fillStyle = 'rgba(0,0,0,0.42)';
-      for (const sp of shadowPoly) {
-        const rx = clamp(0.16 * sp.s, 10, 68);
-        const ry = rx * clamp(Math.sin(cam.pitch), 0.24, 0.85);
-        targetCtx.beginPath();
-        targetCtx.ellipse(sp.x, sp.y, rx, ry, 0, 0, Math.PI * 2);
-        targetCtx.fill();
-      }
+    targetCtx.stroke();
+    targetCtx.globalAlpha = 1;
+
+    // 4. Build 3D Skeleton & Soft Ground Contact Shadow
+    const j3 = build3DSkeleton(lm, exercise);
+    const faces = buildRealHumanMesh(j3, exercise);
+
+    const shPts = [j3.chest, j3.pelvis, j3.knL, j3.knR, j3.akL, j3.akR, j3.wrL, j3.wrR];
+    targetCtx.fillStyle = 'rgba(0,0,0,0.34)';
+    for (const sp of shPts) {
+      const p = proj({ x: sp.x, y: 0.011, z: sp.z });
+      if (!p) continue;
+      const rx = clamp(0.19 * p.s, 10, 74);
+      const ry = rx * clamp(Math.sin(cam.pitch), 0.22, 0.85);
+      targetCtx.beginPath();
+      targetCtx.ellipse(p.x, p.y, rx, ry, 0, 0, Math.PI * 2);
+      targetCtx.fill();
     }
     targetCtx.restore();
 
-    // 4. Determine live biomechanics tint colors
-    const isBridge = exercise === 'glutebridge';
-    const isCurl   = exercise === 'bicepscurl';
-    let bodyHighlight = '#22d3ee';
-    let armHighlight  = '#3b82f6';
-    let legHighlight  = '#38bdf8';
-
-    if (isBridge) {
-      const b = state.lastAngles.body;
-      const lift = state.lastAngles.torsoLift || 0;
-      const rel = state.lastAngles.hipRel ?? -1;
-      const kn = state.lastAngles.knee;
-      const overArch = lift > 31 || (rel > 0.145 && b !== null && b < 164 && (kn === null || kn <= 118));
-      bodyHighlight = overArch ? '#ff4757' : (b !== null && b >= 165 && lift >= 16 ? '#b7ff2e' : (lift >= 7.5 ? '#ff9f1c' : '#22d3ee'));
-      legHighlight = kn === null ? '#38bdf8' : (kn > 118 || kn < 54 ? '#ff9f1c' : '#b7ff2e');
-    } else if (isCurl) {
-      const ln = state.lastAngles.lean;
-      const drf = state.lastAngles.drift;
-      bodyHighlight = ln === null ? '#22d3ee' : (ln > 17 ? '#ff4757' : ln > 11 ? '#ff9f1c' : '#b7ff2e');
-      armHighlight  = drf === null ? '#38bdf8' : (drf > 34 ? '#ff4757' : drf > 24 ? '#ff9f1c' : '#b7ff2e');
-    } else {
-      const b = state.lastAngles.body;
-      const kn = state.lastAngles.knee;
-      bodyHighlight = b === null ? '#22d3ee' : (b < 150 ? '#ff4757' : b < 160 ? '#ff9f1c' : '#b7ff2e');
-      legHighlight  = kn === null ? '#38bdf8' : (kn < 152 ? '#ff4757' : kn < 160 ? '#ff9f1c' : '#b7ff2e');
-    }
-
-    // 5. Collect 3D primitives for Z-sorted Painter's rendering
-    const items = [];
-    const addCapsule = (a, b, rWorld, baseHex, rimHex = null) => {
-      const pa = proj(a), pb = proj(b);
-      if (!pa || !pb) return;
-      items.push({
-        type: 'cap',
-        z: (pa.z + pb.z) * 0.5,
-        pa, pb,
-        r: Math.max(3, rWorld * ((pa.s + pb.s) * 0.5)),
-        baseHex,
-        rimHex,
-      });
+    // 5. Internal Bone Overlay ONLY when X-Ray mode is selected
+    const drawBones = () => {
+      const bonePairs = [
+        [j3.pelvis, j3.chest], [j3.chest, j3.head], [j3.shL, j3.shR], [j3.hipL, j3.hipR],
+        [j3.shL, j3.elL], [j3.elL, j3.wrL], [j3.shR, j3.elR], [j3.elR, j3.wrR],
+        [j3.hipL, j3.knL], [j3.knL, j3.akL], [j3.hipR, j3.knR], [j3.knR, j3.akR],
+      ];
+      targetCtx.save();
+      targetCtx.strokeStyle = 'rgba(225, 244, 255, 0.92)';
+      targetCtx.lineCap = 'round';
+      targetCtx.lineWidth = 4;
+      for (const [a, b] of bonePairs) {
+        const pa = proj(a), pb = proj(b);
+        if (!pa || !pb) continue;
+        targetCtx.beginPath(); targetCtx.moveTo(pa.x, pa.y); targetCtx.lineTo(pb.x, pb.y); targetCtx.stroke();
+      }
+      for (const jt of [j3.head, j3.chest, j3.pelvis, j3.shL, j3.shR, j3.elL, j3.elR, j3.hipL, j3.hipR, j3.knL, j3.knR, j3.akL, j3.akR]) {
+        const p = proj(jt);
+        if (!p) continue;
+        targetCtx.fillStyle = '#22d3ee';
+        targetCtx.beginPath(); targetCtx.arc(p.x, p.y, 4.5, 0, Math.PI * 2); targetCtx.fill();
+      }
+      targetCtx.restore();
     };
-    const addSphere = (a, rWorld, baseHex, rimHex = null, tag = null) => {
-      const pa = proj(a);
-      if (!pa) return;
-      items.push({
-        type: 'sph',
-        z: pa.z,
-        pa,
-        r: Math.max(3, rWorld * pa.s),
-        baseHex,
-        rimHex,
-        tag,
-      });
-    };
+    if (isXray) drawBones();
 
-    // Anatomical torso & limbs
-    addCapsule(j3.pelvis, j3.chest, 0.145, '#223149', bodyHighlight);
-    addCapsule(j3.shL, j3.shR, 0.088, '#2d3f5e', null);
-    addCapsule(j3.hipL, j3.hipR, 0.092, '#1f2d44', bodyHighlight);
-    addCapsule(j3.chest, j3.neck, 0.068, '#324766', null);
+    // 6. Backface Cull + Depth Sort + 3-Point Blinn-Phong Shading
+    const drawList = [];
+    for (let i = 0; i < faces.length; i++) {
+      const f = faces[i];
+      const viewVec = v3norm(v3sub(eye, f.c));
+      const ndv = v3dot(f.n, viewVec);
+      if (!isXray && ndv < -0.06) continue; // solid backface culling
 
-    // Legs (bilateral)
-    addCapsule(j3.hipL, j3.knL, 0.072, '#2a3c58', legHighlight);
-    addCapsule(j3.knL,  j3.akL, 0.056, '#23334c', legHighlight);
-    addCapsule(j3.hipR, j3.knR, 0.072, '#24344e', legHighlight);
-    addCapsule(j3.knR,  j3.akR, 0.056, '#1e2c42', legHighlight);
-
-    // Sneakers / feet
-    const footDirX = isBridge ? 0.12 : isCurl ? 0.13 : -0.05;
-    addCapsule(j3.akL, { x: j3.akL.x + footDirX, y: Math.max(0.03, j3.akL.y - 0.01), z: j3.akL.z }, 0.044, '#b7ff2e', '#e5ff9c');
-    addCapsule(j3.akR, { x: j3.akR.x + footDirX, y: Math.max(0.03, j3.akR.y - 0.01), z: j3.akR.z }, 0.044, '#9ee625', '#d9ff82');
-
-    // Arms (bilateral)
-    addCapsule(j3.shL, j3.elL, 0.056, '#364d70', armHighlight);
-    addCapsule(j3.elL, j3.wrL, 0.047, '#3c567d', isCurl && state.lastAngles.elbow !== null && state.lastAngles.elbow <= 62 ? '#b7ff2e' : null);
-    addCapsule(j3.shR, j3.elR, 0.056, '#2e4361', armHighlight);
-    addCapsule(j3.elR, j3.wrR, 0.047, '#344c6e', isCurl && state.lastAngles.elbow !== null && state.lastAngles.elbow <= 62 ? '#b7ff2e' : null);
-
-    // Dumbbells for Biceps Curl (both hands!)
-    if (isCurl) {
-      [j3.wrL, j3.wrR].forEach((wr) => {
-        const dz = 0.085;
-        addCapsule({ x: wr.x, y: wr.y, z: wr.z - dz }, { x: wr.x, y: wr.y, z: wr.z + dz }, 0.018, '#94a3b8', '#e2e8f0');
-        addSphere({ x: wr.x, y: wr.y, z: wr.z - dz }, 0.052, '#1e293b', '#b7ff2e');
-        addSphere({ x: wr.x, y: wr.y, z: wr.z + dz }, 0.052, '#1e293b', '#b7ff2e');
-      });
+      const pVerts = [];
+      let zSum = 0, valid = true;
+      for (let v = 0; v < f.verts.length; v++) {
+        const pv = proj(f.verts[v]);
+        if (!pv) { valid = false; break; }
+        pVerts.push(pv);
+        zSum += pv.z;
+      }
+      if (!valid) continue;
+      drawList.push({ f, pVerts, z: zSum / pVerts.length, viewVec, ndv: Math.max(0, ndv) });
     }
-
-    // Joints + Head with directional face visor so 360° orientation is unmistakable!
-    addSphere(j3.shL, 0.062, '#3d567c', state.selectedNodeKey === 'shoulder' ? '#22d3ee' : null);
-    addSphere(j3.shR, 0.062, '#334868');
-    addSphere(j3.elL, 0.050, '#44608a', state.selectedNodeKey === 'elbow' ? '#22d3ee' : null);
-    addSphere(j3.elR, 0.050, '#395275');
-    addSphere(j3.hipL, 0.062, '#2a3c58', state.selectedNodeKey === 'hip' ? '#22d3ee' : bodyHighlight);
-    addSphere(j3.hipR, 0.062, '#23334c');
-    addSphere(j3.knL, 0.054, '#324869', state.selectedNodeKey === 'knee' ? '#22d3ee' : legHighlight);
-    addSphere(j3.knR, 0.054, '#293c58');
-    addSphere(j3.wrL, 0.038, '#b7ff2e');
-    addSphere(j3.wrR, 0.038, '#9ee625');
-    addSphere(j3.head, 0.115, '#465f86', state.selectedNodeKey === 'head' ? '#22d3ee' : '#94a3b8', 'head');
-
-    // Face visor pointing forward/down according to exercise orientation
-    const headFwd = isBridge ? { x: 0.01, y: 0.09, z: 0 }
-      : isCurl ? { x: 0.095, y: 0.01, z: 0 }
-      : { x: 0.055, y: -0.075, z: 0 };
-    addCapsule(
-      { x: j3.head.x + headFwd.x, y: j3.head.y + headFwd.y, z: -0.055 },
-      { x: j3.head.x + headFwd.x, y: j3.head.y + headFwd.y, z:  0.055 },
-      0.025, '#22d3ee', '#e0faff'
-    );
-
-    // Sort back-to-front (largest depth Z first)
-    items.sort((a, b) => b.z - a.z);
+    drawList.sort((a, b) => b.z - a.z);
 
     targetCtx.save();
-    for (const it of items) {
-      if (it.type === 'cap') {
-        targetCtx.lineCap = 'round';
-        // Outer shadow rim
-        targetCtx.strokeStyle = it.rimHex ? it.rimHex : shadeHex(it.baseHex, 0.55);
-        targetCtx.lineWidth = it.r * 2.15;
-        targetCtx.beginPath(); targetCtx.moveTo(it.pa.x, it.pa.y); targetCtx.lineTo(it.pb.x, it.pb.y); targetCtx.stroke();
-        // Main limb cylinder
-        targetCtx.strokeStyle = it.baseHex;
-        targetCtx.lineWidth = it.r * 1.82;
-        targetCtx.beginPath(); targetCtx.moveTo(it.pa.x, it.pa.y); targetCtx.lineTo(it.pb.x, it.pb.y); targetCtx.stroke();
-        // Specular highlight stripe offset slightly toward studio top light
-        targetCtx.strokeStyle = shadeHex(it.baseHex, 1.48);
-        targetCtx.lineWidth = Math.max(2, it.r * 0.56);
-        targetCtx.beginPath();
-        targetCtx.moveTo(it.pa.x - it.r * 0.22, it.pa.y - it.r * 0.28);
-        targetCtx.lineTo(it.pb.x - it.r * 0.22, it.pb.y - it.r * 0.28);
+    targetCtx.lineJoin = 'round';
+    for (let i = 0; i < drawList.length; i++) {
+      const { f, pVerts, viewVec, ndv } = drawList[i];
+      const mat = f.mat;
+      const n = f.n;
+
+      // Ambient hemisphere + floor mat bounce
+      const skyF = 0.5 + 0.5 * n.y;
+      const amb = 0.25 + 0.14 * skyF;
+      // Diffuse 3-point lighting
+      const diffKey  = Math.max(0, v3dot(n, LIGHT_KEY));
+      const diffFill = Math.max(0, v3dot(n, LIGHT_FILL));
+      const diffRim  = Math.max(0, v3dot(n, LIGHT_RIM));
+      const fresnel  = Math.pow(1 - ndv, 2.5);
+      const rim = fresnel * (0.28 + 0.72 * diffRim) * mat.rim;
+
+      // Blinn-Phong specular highlight from warm studio key light
+      const hVec = v3norm(v3add(LIGHT_KEY, viewVec));
+      const spec = Math.pow(Math.max(0, v3dot(n, hVec)), mat.shin) * mat.spec;
+
+      let base = mat.rgb;
+      if (f.tintRgb && f.tintAmt > 0) base = mixRgb(base, f.tintRgb, f.tintAmt);
+
+      // Slight warm skin subsurface terminator glow
+      let sr = base[0] * (amb + diffKey * 0.78 + diffFill * 0.26) + spec * 255 + rim * 190;
+      let sg = base[1] * (amb + diffKey * 0.76 + diffFill * 0.30) + spec * 246 + rim * 225;
+      let sb = base[2] * (amb + diffKey * 0.72 + diffFill * 0.36) + spec * 232 + rim * 255;
+      if (mat.sub) {
+        const subWrap = clamp(1 - Math.abs(diffKey - 0.12) * 3.0, 0, 1) * 0.14;
+        sr += mat.sub[0] * subWrap;
+        sg += mat.sub[1] * subWrap;
+        sb += mat.sub[2] * subWrap;
+      }
+
+      const rI = clamp(Math.round(sr), 0, 255);
+      const gI = clamp(Math.round(sg), 0, 255);
+      const bI = clamp(Math.round(sb), 0, 255);
+      const colStr = f.alpha < 0.99 ? `rgba(${rI},${gI},${bI},${f.alpha.toFixed(2)})` : `rgb(${rI},${gI},${bI})`;
+
+      targetCtx.fillStyle = colStr;
+      targetCtx.beginPath();
+      targetCtx.moveTo(pVerts[0].x, pVerts[0].y);
+      for (let v = 1; v < pVerts.length; v++) targetCtx.lineTo(pVerts[v].x, pVerts[v].y);
+      targetCtx.closePath();
+      targetCtx.fill();
+      // Anti-seam matching edge stroke (hides subpixel hairline gaps on mobile)
+      if (f.alpha >= 0.99) {
+        targetCtx.strokeStyle = colStr;
+        targetCtx.lineWidth = 0.8;
         targetCtx.stroke();
-      } else {
-        const g = targetCtx.createRadialGradient(
-          it.pa.x - it.r * 0.3, it.pa.y - it.r * 0.35, Math.max(1, it.r * 0.1),
-          it.pa.x, it.pa.y, it.r * 1.05
-        );
-        g.addColorStop(0, shadeHex(it.baseHex, 1.65));
-        g.addColorStop(0.55, it.baseHex);
-        g.addColorStop(1, shadeHex(it.baseHex, 0.42));
-        targetCtx.fillStyle = g;
-        targetCtx.beginPath();
-        targetCtx.arc(it.pa.x, it.pa.y, it.r, 0, Math.PI * 2);
-        targetCtx.fill();
-        if (it.rimHex) {
-          targetCtx.strokeStyle = it.rimHex;
-          targetCtx.lineWidth = 2.2;
-          targetCtx.stroke();
-        }
       }
     }
 
-    // 6. Optional 3D Skeleton overlay + tappable node hit-areas
+    // 7. Invisible tap hit-areas on major joints (keeps Node Inspector working WITHOUT drawing wireframe clutter!)
     state.nodeHitAreas = [];
-    const centerNodes = [
+    const tapNodes = [
       ['head', j3.head], ['shoulder', j3.chest], ['elbow', j3.elL],
       ['wrist', j3.wrL], ['hip', j3.pelvis], ['knee', j3.knL], ['ankle', j3.akL],
     ];
-    if (state.showSkeleton) {
-      const segs = [
-        [j3.akL, j3.knL, legHighlight], [j3.knL, j3.hipL, legHighlight],
-        [j3.hipL, j3.shL, bodyHighlight], [j3.chest, j3.head, '#22d3ee'],
-        [j3.shL, j3.elL, armHighlight], [j3.elL, j3.wrL, '#22d3ee'],
-      ];
-      targetCtx.lineWidth = 3;
-      targetCtx.lineCap = 'round';
-      for (const [a, b, col] of segs) {
-        const pa = proj(a), pb = proj(b);
-        if (pa && pb) {
-          targetCtx.strokeStyle = col;
-          targetCtx.beginPath(); targetCtx.moveTo(pa.x, pa.y); targetCtx.lineTo(pb.x, pb.y); targetCtx.stroke();
-        }
-      }
-    }
-    for (const [k, pt3] of centerNodes) {
+    for (const [k, pt3] of tapNodes) {
       const p = proj(pt3);
       if (!p) continue;
       state.nodeHitAreas.push({ key: k, x: p.x, y: p.y, r: 28 });
-      const sel = state.selectedNodeKey === k;
-      if (state.showSkeleton || sel) {
-        targetCtx.beginPath();
-        targetCtx.arc(p.x, p.y, sel ? 12 : 6, 0, Math.PI * 2);
-        targetCtx.fillStyle = sel ? 'rgba(34,211,238,0.32)' : 'rgba(9,12,16,0.55)';
-        targetCtx.fill();
-        targetCtx.beginPath();
-        targetCtx.arc(p.x, p.y, sel ? 6.5 : 4.2, 0, Math.PI * 2);
-        targetCtx.fillStyle = sel ? '#22d3ee' : '#ffffff';
-        targetCtx.fill();
-      }
     }
 
-    // 7. 3D floating angle tags
-    if (state.showAngles) {
+    // Floating angle tags ONLY when Angles chip is toggled AND user is in X-Ray/Muscles OR actively running
+    if (state.showAngles && (isXray || isMuscle)) {
       const tag = (pt3, txt, col) => {
         const p = proj(pt3);
         if (!p) return;
@@ -4272,19 +4797,21 @@
         targetCtx.fillStyle = col;
         targetCtx.fillText(txt, p.x - tw * 0.5, p.y - 13);
       };
+      const isBridge = exercise === 'glutebridge';
+      const isCurl   = exercise === 'bicepscurl';
       if (isBridge) {
-        if (state.lastAngles.body !== null) tag(j3.pelvis, `Hip ${Math.round(state.lastAngles.body)}°`, bodyHighlight);
-        if (state.lastAngles.knee !== null) tag(j3.knL, `Knee ${Math.round(state.lastAngles.knee)}°`, legHighlight);
+        if (state.lastAngles.body !== null) tag(j3.pelvis, `Hip ${Math.round(state.lastAngles.body)}°`, ringCol);
+        if (state.lastAngles.knee !== null) tag(j3.knL, `Knee ${Math.round(state.lastAngles.knee)}°`, '#b7ff2e');
       } else if (isCurl) {
-        if (state.lastAngles.elbow !== null) tag(j3.elL, `Curl ${Math.round(state.lastAngles.elbow)}°`, armHighlight);
-        if (state.lastAngles.lean !== null) tag(j3.pelvis, `Lean ${Math.round(state.lastAngles.lean)}°`, bodyHighlight);
+        if (state.lastAngles.elbow !== null) tag(j3.elL, `Curl ${Math.round(state.lastAngles.elbow)}°`, '#22d3ee');
+        if (state.lastAngles.lean !== null) tag(j3.pelvis, `Lean ${Math.round(state.lastAngles.lean)}°`, ringCol);
       } else {
         if (state.lastAngles.elbow !== null) tag(j3.elL, `${Math.round(state.lastAngles.elbow)}°`, '#22d3ee');
-        if (state.lastAngles.body !== null) tag(j3.pelvis, `${Math.round(state.lastAngles.body)}°`, bodyHighlight);
+        if (state.lastAngles.body !== null) tag(j3.pelvis, `${Math.round(state.lastAngles.body)}°`, ringCol);
       }
     }
 
-    // Subtle bottom-right yaw/pitch telemetry
+    // Bottom-right yaw/pitch & active view label
     const yawDeg = Math.round((((cam.yaw * 180) / Math.PI) % 360 + 360) % 360);
     const pitchDeg = Math.round((cam.pitch * 180) / Math.PI);
     const labEl = $('orbitAnglesLabel');
@@ -4292,7 +4819,8 @@
     targetCtx.font = 'bold 11.5px -apple-system, sans-serif';
     targetCtx.fillStyle = 'rgba(255,255,255,0.58)';
     targetCtx.textAlign = 'right';
-    targetCtx.fillText(`${exCfg().short} · ${state.demoScenario.replace('_', ' ').toUpperCase()}${state.demoFixActive ? ' → FIXED ✓' : ''}`, w - 14, h - 14);
+    const vmTag = cam.viewMode === 'muscle' ? 'MUSCLES' : cam.viewMode === 'xray' ? 'X-RAY' : (cam.athlete === 'female' ? 'FEMALE 3D' : 'MALE 3D');
+    targetCtx.fillText(`${exCfg().short} · ${vmTag} · ${state.demoScenario.replace('_', ' ').toUpperCase()}${state.demoFixActive ? ' → FIXED ✓' : ''}`, w - 14, h - 14);
     targetCtx.textAlign = 'left';
     targetCtx.restore();
   }
@@ -4439,7 +4967,7 @@
     if (c3.moved) {
       c3.autoOrbit = false;
       $('tglAutoOrbit').classList.remove('active');
-      document.querySelectorAll('.orbit-chip').forEach((b) => b.classList.remove('active'));
+      document.querySelectorAll('[data-cam]').forEach((b) => b.classList.remove('active'));
     }
   });
 
@@ -5142,7 +5670,7 @@
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'formforge-trainer-v7.html';
+    a.download = 'formforge-trainer-v8.html';
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
@@ -5164,7 +5692,7 @@
 
   $('btnDownloadReport').addEventListener('click', () => {
     const payload = {
-      app: 'FormForge Trainer Phase 1 (v7)',
+      app: 'FormForge Trainer Phase 1 (v8)',
       exercise: state.exercise,
       exerciseName: exCfg().name,
       date: new Date().toISOString(),
@@ -5364,14 +5892,14 @@
 
   // 3D Orbit Camera Presets & Controls
   const CAM_PRESETS = {
-    side:  { yaw: 0.0,            pitch: 0.20, zoom: 1.08 },
-    iso:   { yaw: 0.42,           pitch: 0.30, zoom: 1.08 },
-    front: { yaw: Math.PI * 0.5,  pitch: 0.24, zoom: 1.15 },
-    back:  { yaw: -Math.PI * 0.5, pitch: 0.26, zoom: 1.12 },
-    top:   { yaw: 0.0,            pitch: 1.38, zoom: 1.02 },
-    reset: { yaw: 0.42,           pitch: 0.30, zoom: 1.08 },
+    side:  { yaw: 0.0,            pitch: 0.19, zoom: 1.18 },
+    iso:   { yaw: 0.48,           pitch: 0.28, zoom: 1.18 },
+    front: { yaw: Math.PI * 0.5,  pitch: 0.24, zoom: 1.24 },
+    back:  { yaw: -Math.PI * 0.5, pitch: 0.26, zoom: 1.22 },
+    top:   { yaw: 0.0,            pitch: 1.36, zoom: 1.08 },
+    reset: { yaw: 0.48,           pitch: 0.28, zoom: 1.18 },
   };
-  document.querySelectorAll('.orbit-chip').forEach((chip) => {
+  document.querySelectorAll('[data-cam]').forEach((chip) => {
     chip.addEventListener('click', () => {
       const p = CAM_PRESETS[chip.dataset.cam];
       if (!p) return;
@@ -5382,7 +5910,21 @@
       $('tglAutoOrbit').classList.remove('active');
       $('orbitZoom').value = String(p.zoom);
       $('orbitZoomVal').textContent = `${p.zoom.toFixed(1)}×`;
-      document.querySelectorAll('.orbit-chip').forEach((c) => c.classList.toggle('active', c === chip));
+      document.querySelectorAll('[data-cam]').forEach((c) => c.classList.toggle('active', c === chip));
+      sfx.cueTick();
+    });
+  });
+  document.querySelectorAll('[data-view3d]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      state.cam3d.viewMode = chip.dataset.view3d;
+      document.querySelectorAll('[data-view3d]').forEach((c) => c.classList.toggle('active', c === chip));
+      sfx.cueTick();
+    });
+  });
+  document.querySelectorAll('[data-athlete]').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      state.cam3d.athlete = chip.dataset.athlete;
+      document.querySelectorAll('[data-athlete]').forEach((c) => c.classList.toggle('active', c === chip));
       sfx.cueTick();
     });
   });
@@ -5394,7 +5936,7 @@
     state.demoSpeed = parseFloat(e.target.value) || 1.0;
   });
   $('orbitZoom').addEventListener('input', (e) => {
-    const z = clamp(parseFloat(e.target.value) || 1.08, 0.7, 1.9);
+    const z = clamp(parseFloat(e.target.value) || 1.18, 0.7, 1.9);
     state.cam3d.targetZoom = z;
     $('orbitZoomVal').textContent = `${z.toFixed(1)}×`;
   });
