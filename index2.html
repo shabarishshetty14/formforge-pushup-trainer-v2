@@ -4159,25 +4159,28 @@
     return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
   }
 
-  // Exact colors sampled from reference screenshot 68136.jpg
+  // Exact colors sampled from reference 3D model 68206.png
   const MATS = {
-    skin:        { rgb: [204, 146, 118], spec: 0.22, shin: 18, rim: 0.16, sub: [134, 72, 52] },
-    skinWarm:    { rgb: [188, 128, 100], spec: 0.18, shin: 14, rim: 0.14, sub: [118, 60, 44] },
-    areola:      { rgb: [154, 96, 78],   spec: 0.10, shin: 10, rim: 0.10 },
-    navel:       { rgb: [122, 78, 60],   spec: 0.04, shin: 6,  rim: 0.04 },
-    lip:         { rgb: [160, 96, 86],   spec: 0.20, shin: 18, rim: 0.10 },
-    stubble:     { rgb: [116, 88, 76],   spec: 0.06, shin: 8,  rim: 0.08 },
-    hair:        { rgb: [78, 56, 48],    spec: 0.16, shin: 14, rim: 0.14 },
-    hairDark:    { rgb: [44, 32, 28],    spec: 0.20, shin: 18, rim: 0.16 },
+    skin:        { rgb: [179, 127,  94], spec: 0.24, shin: 18, rim: 0.18, sub: [130, 68, 46] },
+    skinWarm:    { rgb: [160, 107,  76], spec: 0.20, shin: 15, rim: 0.15, sub: [112, 56, 40] },
+    areola:      { rgb: [122,  76,  58], spec: 0.10, shin: 10, rim: 0.10 },
+    navel:       { rgb: [ 96,  60,  44], spec: 0.04, shin: 6,  rim: 0.04 },
+    lip:         { rgb: [136,  80,  70], spec: 0.22, shin: 18, rim: 0.10 },
+    stubble:     { rgb: [ 44,  33,  27], spec: 0.08, shin: 10, rim: 0.10 },
+    hair:        { rgb: [ 22,  22,  17], spec: 0.22, shin: 22, rim: 0.18 },
+    hairDark:    { rgb: [ 18,  18,  15], spec: 0.24, shin: 24, rim: 0.18 },
+    beard:       { rgb: [ 30,  24,  20], spec: 0.14, shin: 14, rim: 0.12 },
+    wristband:   { rgb: [ 52,  40,  34], spec: 0.18, shin: 16, rim: 0.14 },
+    turntable:   { rgb: [ 98,  93,  88], spec: 0.28, shin: 26, rim: 0.20 },
     eyeWhite:    { rgb: [228, 228, 230], spec: 0.50, shin: 44, rim: 0.08 },
-    eyeDark:     { rgb: [34, 24, 20],    spec: 0.65, shin: 60, rim: 0.08 },
-    shorts:      { rgb: [54, 50, 49],    spec: 0.06, shin: 6,  rim: 0.14 },
-    waistband:   { rgb: [22, 21, 23],    spec: 0.10, shin: 10, rim: 0.12 },
-    femTop:      { rgb: [48, 52, 58],    spec: 0.09, shin: 9,  rim: 0.16 },
+    eyeDark:     { rgb: [ 24,  18,  15], spec: 0.65, shin: 60, rim: 0.08 },
+    shorts:      { rgb: [ 38,  39,  40], spec: 0.06, shin: 6,  rim: 0.15 },
+    waistband:   { rgb: [ 22,  22,  21], spec: 0.10, shin: 10, rim: 0.12 },
+    femTop:      { rgb: [ 48,  52,  58], spec: 0.09, shin: 9,  rim: 0.16 },
     metal:       { rgb: [158, 168, 180], spec: 0.72, shin: 52, rim: 0.28 },
-    rubber:      { rgb: [30, 34, 40],    spec: 0.12, shin: 10, rim: 0.14 },
-    trim:        { rgb: [183, 255, 46],  spec: 0.22, shin: 18, rim: 0.18 },
-    muscle:      { rgb: [198, 72, 58],   spec: 0.24, shin: 18, rim: 0.22 },
+    rubber:      { rgb: [ 30,  34,  40], spec: 0.12, shin: 10, rim: 0.14 },
+    trim:        { rgb: [183, 255,  46], spec: 0.22, shin: 18, rim: 0.18 },
+    muscle:      { rgb: [198,  72,  58], spec: 0.24, shin: 18, rim: 0.22 },
   };
 
   // Neutral soft 3-point studio lights matching 68136.jpg
@@ -4384,7 +4387,7 @@
 
     const fScale = isFem ? 0.89 : 1.0;
     const hw = exercise === 'bicepscurl'
-      ? { sh: 0.252 * fScale, el: 0.275 * fScale, wr: 0.275 * fScale, hip: (isFem ? 0.145 : 0.132), kn: 0.138, ak: 0.132 }
+      ? { sh: 0.268 * fScale, el: 0.292 * fScale, wr: 0.290 * fScale, hip: (isFem ? 0.145 : 0.132), kn: 0.140, ak: 0.132 }
       : exercise === 'glutebridge'
         ? { sh: 0.238 * fScale, el: 0.315 * fScale, wr: 0.335 * fScale, hip: (isFem ? 0.145 : 0.132), kn: 0.142, ak: 0.142 }
         : { sh: 0.255 * fScale, el: 0.345 * fScale, wr: 0.295 * fScale, hip: (isFem ? 0.142 : 0.130), kn: 0.114, ak: 0.110 };
@@ -4606,12 +4609,13 @@
       }
     );
 
+    // Full wavy hair volume + loose half-bun for Male (matches 68206.png) and ponytail for Female
+    const hairCrown = v3add(headCenter, v3mul(hF.ax, 0.022));
+    pushEllipsoid(faces, hairCrown, hF.fwd, hF.ax, hF.lat, hrF * 1.05, hrU * 0.96, hrL * 1.06, 12, 6,
+      MATS.hairDark, bodyAlpha, null, 0,
+      (ct, st, sp, df, du, dl) => (ct > 0.20 && sp < 0.36 ? [df * 0.70, du, dl * 0.86] : [df, sp < -0.25 ? du * 0.58 : du, dl])
+    );
     if (isFem) {
-      const hairCrown = v3add(headCenter, v3mul(hF.ax, 0.022));
-      pushEllipsoid(faces, hairCrown, hF.fwd, hF.ax, hF.lat, hrF * 1.03, hrU * 0.94, hrL * 1.04, 12, 6,
-        MATS.hairDark, bodyAlpha, null, 0,
-        (ct, st, sp, df, du, dl) => (ct > 0.22 && sp < 0.38 ? [df * 0.72, du, dl * 0.85] : [df, sp < -0.25 ? du * 0.55 : du, dl])
-      );
       const ptStart = v3add(v3add(headCenter, v3mul(hF.fwd, -hrF * 0.94)), v3mul(hF.ax, 0.045));
       const ptMid   = v3add(v3add(ptStart, v3mul(hF.fwd, -0.09)), v3mul(hF.ax, -0.07));
       const ptEnd   = v3add(v3add(ptMid, v3mul(hF.fwd, -0.05)), v3mul(hF.ax, -0.14));
@@ -4621,6 +4625,23 @@
         makeRing(ptMid,   ptF.fwd, ptF.lat, 0.052, 0.046, 8),
         makeRing(ptEnd,   ptF.fwd, ptF.lat, 0.018, 0.018, 8),
       ], MATS.hairDark, MATS.hairDark, MATS.hairDark, bodyAlpha);
+    } else {
+      // Shoulder-length wavy black half-bun + stray locks matching 68206.png
+      const bunPos = v3add(v3add(headCenter, v3mul(hF.fwd, -hrF * 0.82)), v3mul(hF.ax, 0.088));
+      pushEllipsoid(faces, bunPos, hF.fwd, hF.ax, hF.lat, 0.064, 0.058, 0.062, 10, 6, MATS.hairDark, bodyAlpha);
+      const backHair0 = v3add(v3add(headCenter, v3mul(hF.fwd, -hrF * 0.78)), v3mul(hF.ax, 0.02));
+      const backHair1 = v3add(v3add(headCenter, v3mul(hF.fwd, -hrF * 0.86)), v3mul(hF.ax, -0.145));
+      const bhF = segFrame(v3sub(backHair1, backHair0), hF.fwd);
+      pushLoft(faces, [
+        makeRing(backHair0, bhF.fwd, bhF.lat, 0.062, 0.118, 10),
+        makeRing(v3lerp(backHair0, backHair1, 0.55), bhF.fwd, bhF.lat, 0.058, 0.132, 10),
+        makeRing(backHair1, bhF.fwd, bhF.lat, 0.036, 0.118, 10),
+      ], MATS.hair, MATS.hairDark, MATS.hairDark, bodyAlpha);
+      // Thick sculpted dark beard & mustache matching 68206.png
+      const beardPos = v3add(v3add(headCenter, v3mul(hF.fwd, hrF * 0.56)), v3mul(hF.ax, -hrU * 0.58));
+      pushEllipsoid(faces, beardPos, hF.fwd, hF.ax, hF.lat, 0.072, 0.078, 0.096, 12, 7, MATS.beard, bodyAlpha, headTint, headAmt);
+      const stachePos = v3add(v3add(headCenter, v3mul(hF.fwd, hrF * 0.90)), v3mul(hF.ax, -0.042));
+      pushBox(faces, stachePos, hF.ax, hF.fwd, hF.lat, 0.015, 0.022, 0.046, MATS.hairDark, bodyAlpha, headTint, headAmt);
     }
 
     // Ears, sculpted eyes, eyebrows & nose bridge
@@ -4704,6 +4725,15 @@
     };
     buildArm(j3.shL, j3.elL, j3.wrL);
     buildArm(j3.shR, j3.elR, j3.wrR);
+    // Dark cord bracelet on right wrist (matches 68206.png)
+    if (!isFem) {
+      const rFaF = segFrame(v3sub(j3.wrR, j3.elR), { x: 1, y: 0, z: 0 });
+      const bPos = v3lerp(j3.elR, j3.wrR, 0.88);
+      pushLoft(faces, [
+        makeRing(v3add(bPos, v3mul(rFaF.ax, -0.014)), rFaF.fwd, rFaF.lat, 0.046, 0.056, 10),
+        makeRing(v3add(bPos, v3mul(rFaF.ax,  0.014)), rFaF.fwd, rFaF.lat, 0.046, 0.056, 10),
+      ], MATS.wristband, null, null, bodyAlpha);
+    }
 
     // ---- 4. BILATERAL LEGS (Shorts Leg -> Bare Thigh/Quad -> Knee -> Calf -> Bare Foot & Toes!) ----
     const buildLeg = (hip, kn, ak, side) => {
@@ -4770,10 +4800,10 @@
       bg.addColorStop(0.55, '#0b1018');
       bg.addColorStop(1, '#05070b');
     } else {
-      bg.addColorStop(0, '#c7c1bc');
-      bg.addColorStop(0.54, '#a29c98');
-      bg.addColorStop(0.76, '#87817e');
-      bg.addColorStop(1, '#6f6968');
+      bg.addColorStop(0, '#85817d');
+      bg.addColorStop(0.52, '#8d8a86');
+      bg.addColorStop(0.78, '#a09b98');
+      bg.addColorStop(1, '#84807c');
     }
     targetCtx.fillStyle = bg;
     targetCtx.fillRect(0, 0, w, h);
@@ -4814,6 +4844,35 @@
         targetCtx.beginPath();
         targetCtx.moveTo(mc[0].x, mc[0].y);
         for (let i = 1; i < 4; i++) targetCtx.lineTo(mc[i].x, mc[i].y);
+        targetCtx.closePath();
+        targetCtx.fill();
+        targetCtx.stroke();
+      }
+    }
+
+    // 2B. Metallic studio turntable disc matching 68206.png (standing curl)
+    if (!isXray && exercise === 'bicepscurl') {
+      const dR = 0.62, dH = 0.036, nSeg = 32;
+      const topPts = [], botPts = [];
+      for (let i = 0; i < nSeg; i++) {
+        const a = (Math.PI * 2 * i) / nSeg;
+        const pt = proj({ x: Math.cos(a) * dR, y: dH, z: Math.sin(a) * dR });
+        const pb = proj({ x: Math.cos(a) * dR, y: 0.0, z: Math.sin(a) * dR });
+        if (pt && pb) { topPts.push(pt); botPts.push(pb); }
+      }
+      if (topPts.length === nSeg) {
+        targetCtx.fillStyle = '#4c4844';
+        targetCtx.beginPath();
+        targetCtx.moveTo(botPts[0].x, botPts[0].y);
+        for (let i = 1; i < nSeg; i++) targetCtx.lineTo(botPts[i].x, botPts[i].y);
+        targetCtx.closePath();
+        targetCtx.fill();
+        targetCtx.fillStyle = '#68635e';
+        targetCtx.strokeStyle = 'rgba(255,255,255,0.28)';
+        targetCtx.lineWidth = 1.6;
+        targetCtx.beginPath();
+        targetCtx.moveTo(topPts[0].x, topPts[0].y);
+        for (let i = 1; i < nSeg; i++) targetCtx.lineTo(topPts[i].x, topPts[i].y);
         targetCtx.closePath();
         targetCtx.fill();
         targetCtx.stroke();
