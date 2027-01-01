@@ -1385,6 +1385,7 @@
             <div class="hud-chip" id="hudStatusChip"><span class="dot ok" id="hudDot"></span><span id="hudStatusText">DEMO SIM READY</span></div>
             <div class="hud-chip" id="hudExChip">PUSH-UP</div>
             <div class="hud-chip" id="hudPhaseChip">PHASE: <span id="hudPhase">UP</span></div>
+            <div class="hud-chip" id="hudRepChip">REPS: <span id="hudRepCount">0</span></div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
             <div class="hud-chip hidden" id="hudRecChip"><span class="dot live"></span><span id="hudRecTime">REC 00:00</span></div>
@@ -1988,6 +1989,8 @@
       this.speaking = false;
       this.isLocked = false;
       this.hardBlocked = false;
+      this.queuedFollowUp = null;
+      this.repProtectUntilMs = 0;
       this.coldStartDeadline = Date.now() + 4000;
       this.boundVoicesChanged = () => this.refreshVoices('voiceschanged');
 
@@ -2049,16 +2052,16 @@
 
     scoreVoice(v, gender) {
       const name = (v.name || '').toLowerCase();
-      const lang = (v.lang || '').toLowerCase();
+      const lang = (v.lang || '').toLowerCase().replace('_', '-');
       let score = 0;
-      if (lang.startsWith('en-in')) score += 28;
-      else if (lang.startsWith('en-us') || lang.startsWith('en-gb')) score += 26;
-      else if (lang.startsWith('en')) score += 20;
-      if (/natural|neural|premium|enhanced|google|samantha|aria|jenny|sonia|guy|ryan|daniel|rishi|heera|neerja|prabhat/.test(name)) score += 22;
+      if (lang.startsWith('en-in') || /en-in|india/.test(name)) score += 120;
+      else if (lang.startsWith('en-gb') || lang.startsWith('en-us')) score += 24;
+      else if (lang.startsWith('en')) score += 16;
+      if (/natural|neural|premium|enhanced|google|neerja|heera|prabhat|rishi|veena|aditi|raveena|kavya|kajal|swara|madhur|lekha|sangeeta|ravi|samantha|aria|jenny|sonia|guy|ryan|daniel/.test(name)) score += 20;
       if (v.localService) score += 4;
 
-      const femaleHints = /female|woman|samantha|victoria|karen|moira|tessa|fiona|veena|heera|neerja|zira|aria|jenny|sonia|libby|susan|eva|natasha|google uk english female|google us english|hazel|catherine|kalpana/;
-      const maleHints = /male|man|daniel|alex|fred|oliver|rishi|prabhat|ravi|david|mark|george|ryan|guy|thomas|aaron|google uk english male|james|richard|sean/;
+      const femaleHints = /female|woman|neerja|heera|veena|aditi|raveena|kavya|kajal|swara|lekha|sangeeta|ananya|isha|kalpana|en-in-x-ena|en-in-x-enc|en-in-x-ene|samantha|victoria|karen|moira|tessa|fiona|zira|aria|jenny|sonia|libby|susan|eva|natasha|hazel|catherine/;
+      const maleHints = /male|man|rishi|prabhat|ravi|madhur|mohan|en-in-x-end|en-in-x-enb|daniel|alex|fred|oliver|david|mark|george|ryan|guy|thomas|aaron|james|richard|sean/;
 
       if (gender === 'female') {
         if (femaleHints.test(name)) score += 35;
@@ -2088,7 +2091,7 @@
       return sorted[0] || null;
     }
 
-    speak(text, { priority = 1, cooldownKey = null, cooldownMs = 2400, force = false } = {}) {
+    speak(text, { priority = 1, cooldownKey = null, cooldownMs = 2400, force = false, isRepCount = false } = {}) {
       if (!text) return;
       // Always update transcript visually
       $('coachText').textContent = text;
@@ -2107,7 +2110,13 @@
         this.lastCueTime[cooldownKey] = now;
       }
 
-      // Priority gate: low-priority cues don't interrupt active speech
+      // Priority gate: low-priority cues don't interrupt active speech or recent rep counts
+      if (isRepCount) {
+        this.repProtectUntilMs = Date.now() + 1150;
+      } else if (priority <= 2 && Date.now() < this.repProtectUntilMs && !force) {
+        this.queuedFollowUp = { text, opts: { priority: 1, cooldownKey, cooldownMs } };
+        return;
+      }
       if (priority <= 1 && this.speaking && !force) {
         return;
       }
@@ -2123,7 +2132,7 @@
             utt.voice = v;
             utt.lang = v.lang || 'en-US';
           } else {
-            utt.lang = 'en-US';
+            utt.lang = 'en-IN';
           }
 
           // Subtle persona tuning especially helpful when OS exposes a single default voice
@@ -2154,6 +2163,11 @@
             if (this.activeUtterances.size === 0) {
               this.speaking = false;
               $('eqBars').classList.remove('speaking');
+              if (this.queuedFollowUp) {
+                const next = this.queuedFollowUp;
+                this.queuedFollowUp = null;
+                setTimeout(() => this.speak(next.text, next.opts), 80);
+              }
             }
             this.emit();
           };
@@ -2366,6 +2380,7 @@
     exercise: 'pushup',
     mode: 'demo',
     running: false,
+    sessionEnded: false,
     recording: false,
     sessionStartMs: 0,
     elapsedSec: 0,
@@ -2535,8 +2550,8 @@
       const defOpt = document.createElement('option');
       defOpt.value = 'default';
       defOpt.textContent = ve.voices.length > 0
-        ? `Auto Best (${ve.gender === 'female' ? 'Female' : 'Male'} Match)`
-        : 'System Default Voice (Auto)';
+        ? `Auto Best (English India · ${ve.gender === 'female' ? 'Female' : 'Male'})`
+        : 'Auto Best (English India · System)';
       sel.appendChild(defOpt);
       ve.getSortedVoices(ve.gender).slice(0, 40).forEach((v) => {
         const opt = document.createElement('option');
@@ -2843,9 +2858,13 @@
       });
       pose.onResults((results) => {
         state.poseBusy = false;
+        clearTimeout(state.poseWatchdog);
+        const now = performance.now();
+        const realDt = state.lastPoseResultMs ? clamp((now - state.lastPoseResultMs) / 1000, 0.016, 0.14) : 0.03;
+        state.lastPoseResultMs = now;
         if (results && results.poseLandmarks) {
           const pts = extractBestSidePose(results.poseLandmarks);
-          if (pts) processPoseFrame(pts, performance.now());
+          if (pts) processPoseFrame(pts, now, realDt);
         }
       });
       state.pose = pose;
@@ -3003,11 +3022,9 @@
           this.properUntilMs = now + 3100;
           this.lastProperText = msg;
           this.renderStrip();
-          voice.speak(msg, { priority: 2, force: false });
-          showStageToast(`✓ NOW IN PROPER FORM!`, 'good');
-          return true;
+          return msg;
         }
-        return false;
+        return null;
       }
 
       // Track any rep-level errors so the very next clean rep triggers "now it's in proper form"
@@ -3059,7 +3076,7 @@
   const formCoach = new FormCoachTracker();
 
   function smoothPose(raw) {
-    const alpha = state.mode === 'demo' ? 0.55 : 0.36;
+    const alpha = (state.mode === 'demo' || state.mode === 'demo3d') ? 0.55 : 0.36;
     if (!state.smoothedLm) {
       state.smoothedLm = {};
       for (const k of NODE_KEYS) state.smoothedLm[k] = { x: raw[k].x, y: raw[k].y };
@@ -3081,6 +3098,7 @@
   }
 
   function recordRepOutcome(verdict, score, errors, stats, cueText, isManual = false, repIssueCodes = []) {
+    if (typeof updateRecoveryUI === 'function') updateRecoveryUI(true);
     const cfg = exCfg();
     const repNum = state.reps.length + 1;
     const endSec = state.elapsedSec;
@@ -3153,22 +3171,24 @@
       untilMs: performance.now() + 2050,
     };
 
-    const confirmedProper = formCoach.onRepComplete(verdict, repIssueCodes);
-    const justAnnouncedProper = performance.now() < formCoach.properUntilMs - 400;
+    const confirmedMsg = formCoach.onRepComplete(verdict, repIssueCodes);
     if (verdict === 'good') {
       sfx.good();
-      if (!confirmedProper && !justAnnouncedProper) {
+      if (confirmedMsg) {
+        showStageToast(`REP ${repNum} · PROPER FORM ✓ (${rep.score}%)`, 'good');
+        voice.speak(`Rep ${repNum}. ${confirmedMsg}`, { priority: 3, isRepCount: true });
+      } else {
         showStageToast(`REP ${repNum} · CORRECT ✓ (${rep.score}%)`, 'good');
-        voice.speak(repNum % 3 === 0 ? `Rep ${repNum}. Proper form, keep going.` : `${repNum}`, { priority: 2 });
+        voice.speak(repNum % 3 === 0 ? `Rep ${repNum}. Proper form, keep going.` : `${repNum}`, { priority: 3, isRepCount: true });
       }
     } else if (verdict === 'warn') {
       sfx.warn();
       showStageToast(`REP ${repNum} · NEEDS FIX: ${errors[0] || 'Form tweak'}`, 'warn');
-      voice.speak(`Rep ${repNum}. ${cueText}`, { priority: 2, cooldownKey: `repwarn-${errors[0]}`, cooldownMs: 1200 });
+      voice.speak(`Rep ${repNum}. ${cueText}`, { priority: 3, isRepCount: true, cooldownKey: `repwarn-${errors[0]}`, cooldownMs: 1200 });
     } else {
       sfx.bad();
       showStageToast(`REP ${repNum} · WRONG: ${errors[0] || 'Fix posture'}`, 'bad');
-      voice.speak(`Rep ${repNum} needs correction. ${cueText}`, { priority: 2, cooldownKey: `repbad-${errors[0]}`, cooldownMs: 1100 });
+      voice.speak(`Rep ${repNum} needs correction. ${cueText}`, { priority: 3, isRepCount: true, cooldownKey: `repbad-${errors[0]}`, cooldownMs: 1100 });
     }
 
     updateKPIs();
@@ -3767,6 +3787,7 @@
     const warn = state.reps.filter((r) => r.verdict === 'warn').length;
     const bad  = state.reps.filter((r) => r.verdict === 'bad').length;
     $('kpiTotal').textContent = String(total);
+    if ($('hudRepCount')) $('hudRepCount').textContent = String(total);
     $('cntGood').textContent = String(good);
     $('cntWarn').textContent = String(warn);
     $('cntBad').textContent = String(bad);
@@ -5053,7 +5074,9 @@
 
         if (state.pose && !state.poseBusy && (state.running || state.mode === 'camera')) {
           state.poseBusy = true;
-          state.pose.send({ image: video }).catch(() => { state.poseBusy = false; });
+          clearTimeout(state.poseWatchdog);
+          state.poseWatchdog = setTimeout(() => { state.poseBusy = false; }, 2200);
+          state.pose.send({ image: video }).catch(() => { state.poseBusy = false; clearTimeout(state.poseWatchdog); });
         }
         if (state.showSkeleton && state.smoothedLm) {
           drawSkeleton(state.smoothedLm, w, h);
@@ -5380,6 +5403,7 @@
   }
 
   function resetSessionData() {
+    state.sessionEnded = false;
     state.elapsedSec = 0;
     state.reps = [];
     state.totalKcal = 0;
@@ -5438,6 +5462,7 @@
       voice.speak(exCfg().startCue, { priority: 2, force: false });
     } else {
       state.running = false;
+      state.sessionEnded = true;
       $('btnStartStop').textContent = '▶ Start & Record';
       $('btnStartStop').className = 'btn btn-primary';
       if (state.mode === 'upload') video.pause();
@@ -5827,7 +5852,7 @@
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'formforge-trainer-v9.html';
+    a.download = 'formforge-trainer-v10.html';
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
@@ -5849,7 +5874,7 @@
 
   $('btnDownloadReport').addEventListener('click', () => {
     const payload = {
-      app: 'FormForge Trainer Phase 1 (v9)',
+      app: 'FormForge Trainer Phase 1 (v10)',
       exercise: state.exercise,
       exerciseName: exCfg().name,
       date: new Date().toISOString(),
@@ -5858,6 +5883,7 @@
       totalReps: state.reps.length,
       estimatedKcal: Number(state.totalKcal.toFixed(2)),
       reps: state.reps,
+      recovery: computeRecoveryStats(state.reps.length, true),
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
@@ -6172,50 +6198,34 @@
   /* =========================================================
      12A. MUSCLE RECOVERY, PROTEIN INTAKE & BREAKAGE ESTIMATOR
   ========================================================= */
-  function computeRecoveryStats(repCount) {
+  function computeRecoveryStats(repCount, isActualResult = false) {
     const wKg = weightKg();
     const ex = state.exercise;
     const lvl = state.recLevel || 'intermediate';
-    const reps = Math.max(1, Math.round(repCount || 30));
+    const reps = Math.max(0, Math.round(repCount ?? 0));
 
-    // Effective load moved per rep (body-weight biomechanics approximations)
     const loadFrac = ex === 'pushup' ? 0.66 : ex === 'glutebridge' ? 0.50 : 0.20;
     const loadPerRepKg = wKg * loadFrac;
-    const totalVolumeKg = loadPerRepKg * reps;
 
-    // Reference reps where ~moderate micro-damage occurs in one bout
+    let effectiveReps = reps;
+    if (isActualResult && state.reps.length > 0) {
+      effectiveReps = state.reps.reduce((sum, r) => {
+        if (ex === 'glutebridge') return sum + clamp((r.maxLift || 20) / 22, 0.45, 1.15);
+        if (ex === 'bicepscurl') return sum + clamp((168 - (r.lowestElbow || 65)) / 120, 0.45, 1.15);
+        return sum + clamp((165 - (r.lowestElbow || 95)) / 80, 0.45, 1.15);
+      }, 0);
+    }
+
+    const totalVolumeKg = loadPerRepKg * effectiveReps;
     const refCap = ex === 'pushup'
       ? (lvl === 'beginner' ? 28 : lvl === 'advanced' ? 75 : 48)
       : ex === 'glutebridge'
         ? (lvl === 'beginner' ? 35 : lvl === 'advanced' ? 90 : 60)
         : (lvl === 'beginner' ? 30 : lvl === 'advanced' ? 70 : 48);
 
-    // Strain index (0..100) using sublinear fatigue curve reflecting DOMS/micro-strain
-    const ratio = reps / refCap;
-    const rawIdx = 100 * (1 - Math.exp(-ratio * 0.62));
-    const formPenalty = state.reps.length > 0 && state.liveFormScore < 70 ? 1.08 : 1.0;
-    const strainScore = clamp(Math.round(rawIdx * formPenalty), 6, 94);
-
-    let strainLabel, recoveryWin, strainColor;
-    if (strainScore < 22) {
-      strainLabel = 'Minimal'; recoveryWin = '~12–18 h'; strainColor = 'var(--good)';
-    } else if (strainScore < 45) {
-      strainLabel = 'Mild'; recoveryWin = '~18–30 h'; strainColor = 'var(--good)';
-    } else if (strainScore < 68) {
-      strainLabel = 'Moderate'; recoveryWin = '~30–48 h'; strainColor = 'var(--warn)';
-    } else {
-      strainLabel = 'High'; recoveryWin = '~48–60 h'; strainColor = 'var(--bad)';
-    }
-
-    // Protein intake recommendations (sports-nutrition evidence-informed ranges)
     const dailyLow  = Math.round(wKg * (lvl === 'beginner' ? 1.4 : 1.6));
-    const dailyHigh = Math.round(wKg * (strainScore >= 60 ? 2.2 : 2.0));
     const postLow   = Math.round(clamp(wKg * 0.30, 18, 35));
     const postHigh  = Math.round(clamp(wKg * 0.40, 24, 42));
-
-    // Incremental extra protein beyond baseline upkeep attributable to THIS short bout
-    const deltaLow  = Math.round(clamp(4 + strainScore * 0.14, 4, 22));
-    const deltaHigh = Math.round(clamp(deltaLow + 5 + strainScore * 0.08, 8, 32));
 
     const muscles = ex === 'pushup'
       ? ['Chest ~50%', 'Triceps ~25%', 'Front Delts ~15%', 'Core ~10%']
@@ -6229,6 +6239,35 @@
         ? `~${Math.round(loadPerRepKg)} kg (~50% BW)/rep`
         : `~${Math.round(loadPerRepKg)} kg est. pair load`;
 
+    if (isActualResult && reps === 0) {
+      return {
+        reps: 0, wKg, totalVolumeKg: 0, loadNote, strainScore: 0,
+        strainLabel: 'None (0 reps)', strainColor: 'var(--muted)',
+        recoveryWin: '0 h', dailyLow, dailyHigh: Math.round(wKg * 1.6),
+        postLow: 0, postHigh: 0, deltaLow: 0, deltaHigh: 0, muscles,
+      };
+    }
+
+    const ratio = effectiveReps / refCap;
+    const rawIdx = 100 * (1 - Math.exp(-ratio * 0.62));
+    const formPenalty = state.reps.length > 0 && state.liveFormScore < 70 ? 1.08 : 1.0;
+    const strainScore = clamp(Math.round(rawIdx * formPenalty), 4, 94);
+
+    let strainLabel, recoveryWin, strainColor;
+    if (strainScore < 22) {
+      strainLabel = 'Minimal'; recoveryWin = '~12–18 h'; strainColor = 'var(--good)';
+    } else if (strainScore < 45) {
+      strainLabel = 'Mild'; recoveryWin = '~18–30 h'; strainColor = 'var(--good)';
+    } else if (strainScore < 68) {
+      strainLabel = 'Moderate'; recoveryWin = '~30–48 h'; strainColor = 'var(--warn)';
+    } else {
+      strainLabel = 'High'; recoveryWin = '~48–60 h'; strainColor = 'var(--bad)';
+    }
+
+    const dailyHigh = Math.round(wKg * (strainScore >= 60 ? 2.2 : 2.0));
+    const deltaLow  = Math.round(clamp(4 + strainScore * 0.14, 4, 22));
+    const deltaHigh = Math.round(clamp(deltaLow + 5 + strainScore * 0.08, 8, 32));
+
     return {
       reps, wKg, totalVolumeKg, loadNote, strainScore, strainLabel, strainColor,
       recoveryWin, dailyLow, dailyHigh, postLow, postHigh, deltaLow, deltaHigh, muscles,
@@ -6238,14 +6277,19 @@
   let lastRecSig = '';
   function updateRecoveryUI(force = false) {
     const logged = state.reps.length;
-    const useReps = logged > 0 ? logged : (parseInt($('recRepsInput').value, 10) || state.recPreviewReps || 30);
-    const sig = `${logged}|${useReps}|${state.exercise}|${Math.round(weightKg() * 2)}|${state.recLevel}|${state.liveFormScore < 70}`;
+    const isActualResult = state.sessionEnded || logged > 0;
+    const useReps = isActualResult ? logged : (parseInt($('recRepsInput').value, 10) || state.recPreviewReps || 30);
+    const sig = `${logged}|${state.sessionEnded ? 1 : 0}|${useReps}|${state.exercise}|${Math.round(weightKg() * 2)}|${state.recLevel}|${state.liveFormScore < 70}`;
     if (!force && sig === lastRecSig) return;
     lastRecSig = sig;
-    const rs = computeRecoveryStats(useReps);
+    const rs = computeRecoveryStats(useReps, isActualResult);
 
-    $('recSourceTag').textContent = logged > 0 ? `Live: ${logged} logged` : `Preview: ${rs.reps} reps`;
-    if (logged > 0) $('recRepsInput').value = String(logged);
+    $('recSourceTag').textContent = state.sessionEnded
+      ? `Result: ${logged} reps`
+      : logged > 0
+        ? `Live: ${logged} logged`
+        : `Preview: ${rs.reps} reps`;
+    if (isActualResult) $('recRepsInput').value = String(logged);
 
     $('recStrainLabel').textContent = `${rs.strainLabel} · ~${rs.strainScore}/100`;
     $('recStrainLabel').style.color = rs.strainColor;
