@@ -177,8 +177,8 @@
   /* MODE TABS */
   .mode-bar {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 6px;
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--radius);
@@ -1102,6 +1102,111 @@
     .ex-sub { font-size: 9.5px; line-height: 1.15; }
     .replay-verdict-overlay { inset: auto 8px 46px 8px; padding: 9px 11px; }
   }
+
+  /* 3D 360° ORBIT DOCK & FORM GUIDE STRIP */
+  @media (max-width: 580px) {
+    .mode-bar { gap: 4px; padding: 5px; }
+    .mode-tab { font-size: 11px; padding: 8px 4px; gap: 4px; white-space: nowrap; }
+  }
+  .orbit-dock {
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 14px;
+    background: linear-gradient(180deg, #0d1420, #101826);
+    border-top: 1px solid rgba(34, 211, 238, 0.25);
+  }
+  .orbit-dock.show { display: flex; }
+  .orbit-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .orbit-presets {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .orbit-chip {
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    padding: 5px 9px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text);
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease;
+  }
+  .orbit-chip:hover { background: var(--surface-3); }
+  .orbit-chip.active {
+    background: var(--accent-bg);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .zoom-wrap {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--muted);
+    flex: 1;
+    min-width: 140px;
+    max-width: 240px;
+  }
+  .zoom-wrap input[type="range"] {
+    flex: 1;
+    accent-color: var(--accent);
+    height: 4px;
+    cursor: pointer;
+  }
+  .orbit-hud-badge {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    background: rgba(9, 12, 16, 0.72);
+    border: 1px solid rgba(34, 211, 238, 0.35);
+    border-radius: 999px;
+    padding: 4px 10px;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #b7efff;
+    pointer-events: none;
+    backdrop-filter: blur(6px);
+    display: none;
+  }
+  .orbit-hud-badge.show { display: inline-flex; align-items: center; gap: 5px; }
+
+  .form-guide-strip {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 7px 14px;
+    background: #0b1017;
+    border-top: 1px solid var(--border);
+    font-size: 11.5px;
+    min-height: 36px;
+  }
+  .fg-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-weight: 800;
+    font-size: 11px;
+    letter-spacing: 0.25px;
+  }
+  .fg-pill.good { background: var(--good-bg); color: var(--good); border: 1px solid rgba(183,255,46,0.45); }
+  .fg-pill.warn { background: var(--warn-bg); color: var(--warn); border: 1px solid rgba(255,159,28,0.45); }
+  .fg-pill.bad  { background: var(--bad-bg);  color: var(--bad);  border: 1px solid rgba(255,71,87,0.48); }
+  .fg-pill.idle { background: var(--surface-2); color: var(--muted); border: 1px solid var(--border); }
+  .fg-text { color: #dbe6f5; font-weight: 600; flex: 1; min-width: 140px; }
 </style>
 </head>
 <body>
@@ -1156,8 +1261,9 @@
   <!-- MODE SELECTOR -->
   <div class="mode-bar" role="tablist">
     <button class="mode-tab active" data-mode="demo" role="tab">⚡ Demo Sim</button>
-    <button class="mode-tab" data-mode="camera" role="tab">📷 Live Camera</button>
-    <button class="mode-tab" data-mode="upload" role="tab">🎞 Upload Video</button>
+    <button class="mode-tab" data-mode="demo3d" role="tab">🧊 3D 360°</button>
+    <button class="mode-tab" data-mode="camera" role="tab">📷 Live Cam</button>
+    <button class="mode-tab" data-mode="upload" role="tab">🎞 Upload</button>
   </div>
 
   <!-- MAIN WORKSPACE -->
@@ -1181,7 +1287,14 @@
           </div>
         </div>
 
+        <div id="orbitHudBadge" class="orbit-hud-badge">↻ Drag to rotate 360° · Pinch / slider to zoom</div>
         <div id="stageToast" class="stage-verdict-toast good">✓ GOOD REP</div>
+      </div>
+
+      <!-- LIVE FORM CORRECTION -> PROPER FORM GUIDE STRIP -->
+      <div class="form-guide-strip" id="formGuideStrip">
+        <span class="fg-pill idle" id="fgBadge">FORM COACH</span>
+        <span class="fg-text" id="fgText">Guides you to fix mistakes and confirms when you reach proper form.</span>
       </div>
 
       <!-- LIVE COACH TRANSCRIPT -->
@@ -1212,9 +1325,40 @@
         </div>
       </div>
 
+      <!-- 3D 360° CAMERA CONTROL DOCK -->
+      <div id="orbitDock" class="orbit-dock">
+        <div class="orbit-row">
+          <div class="orbit-presets">
+            <button class="orbit-chip active" data-cam="side">Side</button>
+            <button class="orbit-chip" data-cam="iso">3/4 View</button>
+            <button class="orbit-chip" data-cam="front">Front</button>
+            <button class="orbit-chip" data-cam="back">Back</button>
+            <button class="orbit-chip" data-cam="top">Top</button>
+            <button class="orbit-chip" data-cam="reset">↺ Reset</button>
+          </div>
+          <div class="orbit-presets">
+            <button id="tglAutoOrbit" class="pill-btn" style="padding:5px 10px; font-size:11.5px;">↻ Auto-Spin</button>
+            <select id="demoSpeed" class="select-inline" style="padding:4px 8px; font-size:11.5px;" title="Demo playback speed">
+              <option value="1">1.0× Speed</option>
+              <option value="0.6">0.6× Moderate</option>
+              <option value="0.35">0.35× Slow Study</option>
+            </select>
+          </div>
+        </div>
+        <div class="orbit-row">
+          <div class="zoom-wrap">
+            <span>ZOOM</span>
+            <input type="range" id="orbitZoom" min="0.7" max="1.9" step="0.02" value="1.08" />
+            <span id="orbitZoomVal" style="font-family:var(--mono); color:var(--text);">1.1×</span>
+          </div>
+          <span class="small muted" id="orbitAnglesLabel" style="font-family:var(--mono);">YAW 0° · PITCH 18°</span>
+        </div>
+      </div>
+
       <!-- SECONDARY CHIPS -->
       <div class="chip-row">
         <select id="demoScenario" class="select-inline" title="Demo Simulation Scenario"></select>
+        <button id="btnFixForm" class="pill-btn good" title="Smoothly switch between the selected error and proper form to hear live correction guidance">✨ Fix Form</button>
         <button id="tglSkeleton" class="pill-btn active">Skeleton</button>
         <button id="tglAngles" class="pill-btn active">Angles</button>
         <button id="tglMirror" class="pill-btn">Mirror</button>
@@ -1950,6 +2094,7 @@
       startCue: 'Push-up session started. Keep your body straight and begin.',
       scenarios: [
         ['mixed', 'Scenario: Mixed Form Demo'],
+        ['guided', 'Scenario: Guide Error → Proper Form'],
         ['perfect', 'Scenario: Perfect Form'],
         ['hip_sag', 'Scenario: Hip Sag Error'],
         ['hip_pike', 'Scenario: High Pike Hips'],
@@ -1979,6 +2124,7 @@
       startCue: 'Glute bridge session started. Lie on your back, relax your head, and lift your hips smoothly.',
       scenarios: [
         ['mixed', 'Scenario: Mixed Form Demo'],
+        ['guided', 'Scenario: Guide Error → Proper Form'],
         ['perfect', 'Scenario: Perfect Glute Bridge'],
         ['shallow', 'Scenario: Shallow Lift (Higher)'],
         ['over_arch', 'Scenario: Lower-Back Over-Arch'],
@@ -2008,6 +2154,7 @@
       startCue: 'Biceps curl session started. Stand tall, pin your elbows to your sides, and curl smoothly.',
       scenarios: [
         ['mixed', 'Scenario: Mixed Form Demo'],
+        ['guided', 'Scenario: Guide Error → Proper Form'],
         ['perfect', 'Scenario: Perfect Strict Curl'],
         ['elbow_swing', 'Scenario: Elbow Swing / Drift'],
         ['back_sway', 'Scenario: Back Lean Momentum'],
@@ -2090,7 +2237,26 @@
 
     demoTime: 0,
     demoScenario: 'mixed',
+    demoSpeed: 1.0,
+    demoFixActive: false,
+    demoFixBlend: 0,
     lastTickMs: 0,
+    cam3d: {
+      yaw: 0.42,          // radians (0 = pure right side view, Math.PI/2 = front/head view)
+      pitch: 0.30,        // radians (0.08..1.42)
+      zoom: 1.08,
+      targetYaw: 0.42,
+      targetPitch: 0.30,
+      targetZoom: 1.08,
+      autoOrbit: false,
+      dragging: false,
+      moved: false,
+      downX: 0,
+      downY: 0,
+      lastX: 0,
+      lastY: 0,
+      pinchDist: 0,
+    },
 
     mediaRecorder: null,
     recordedChunks: [],
@@ -2199,9 +2365,12 @@
   /* =========================================================
      6. ARTICULATED DEMO SIMULATORS (PUSH-UP & GLUTE BRIDGE)
   ========================================================= */
-  const MIXED_PUSHUP_SEQ = ['perfect', 'hip_sag', 'shallow', 'perfect', 'hip_pike', 'knee_bend', 'perfect'];
-  const MIXED_BRIDGE_SEQ = ['perfect', 'shallow', 'feet_far', 'perfect', 'over_arch', 'head_lift', 'perfect'];
-  const MIXED_CURL_SEQ   = ['perfect', 'elbow_swing', 'shallow', 'perfect', 'back_sway', 'fast_drop', 'partial_bottom', 'perfect'];
+  const MIXED_PUSHUP_SEQ   = ['perfect', 'hip_sag', 'shallow', 'perfect', 'hip_pike', 'knee_bend', 'perfect'];
+  const GUIDED_PUSHUP_SEQ  = ['knee_bend', 'perfect', 'hip_sag', 'perfect', 'hip_pike', 'perfect', 'shallow', 'perfect', 'fast', 'perfect'];
+  const MIXED_BRIDGE_SEQ   = ['perfect', 'shallow', 'feet_far', 'perfect', 'over_arch', 'head_lift', 'perfect'];
+  const GUIDED_BRIDGE_SEQ  = ['over_arch', 'perfect', 'feet_far', 'perfect', 'head_lift', 'perfect', 'shallow', 'perfect', 'fast', 'perfect'];
+  const MIXED_CURL_SEQ     = ['perfect', 'elbow_swing', 'shallow', 'perfect', 'back_sway', 'fast_drop', 'partial_bottom', 'perfect'];
+  const GUIDED_CURL_SEQ    = ['elbow_swing', 'perfect', 'back_sway', 'perfect', 'shallow', 'perfect', 'partial_bottom', 'perfect', 'fast_drop', 'perfect'];
 
   function getPushupDemoPose(t) {
     const repDuration = state.demoScenario === 'fast' ? 1.85 : 2.85;
@@ -2210,6 +2379,7 @@
 
     let scenario = state.demoScenario;
     if (scenario === 'mixed') scenario = MIXED_PUSHUP_SEQ[cycleIdx % MIXED_PUSHUP_SEQ.length];
+    else if (scenario === 'guided') scenario = GUIDED_PUSHUP_SEQ[cycleIdx % GUIDED_PUSHUP_SEQ.length];
 
     let depth;
     if (scenario === 'fast') {
@@ -2281,6 +2451,7 @@
 
     let scenario = state.demoScenario;
     if (scenario === 'mixed') scenario = MIXED_BRIDGE_SEQ[cycleIdx % MIXED_BRIDGE_SEQ.length];
+    else if (scenario === 'guided') scenario = GUIDED_BRIDGE_SEQ[cycleIdx % GUIDED_BRIDGE_SEQ.length];
 
     let lift;
     if (scenario === 'fast') {
@@ -2330,6 +2501,7 @@
 
     let scenario = state.demoScenario;
     if (scenario === 'mixed') scenario = MIXED_CURL_SEQ[cycleIdx % MIXED_CURL_SEQ.length];
+    else if (scenario === 'guided') scenario = GUIDED_CURL_SEQ[cycleIdx % GUIDED_CURL_SEQ.length];
 
     let curl;
     if (scenario === 'fast_drop') {
@@ -2381,10 +2553,31 @@
     return { head, shoulder, elbow, wrist, hip, knee, ankle, _scenario: scenario };
   }
 
+  function getRawScenarioPose(ex, t, scenarioOverride = null) {
+    const prev = state.demoScenario;
+    if (scenarioOverride) state.demoScenario = scenarioOverride;
+    let out;
+    if (ex === 'glutebridge') out = getGluteBridgeDemoPose(t);
+    else if (ex === 'bicepscurl') out = getBicepsCurlDemoPose(t);
+    else out = getPushupDemoPose(t);
+    state.demoScenario = prev;
+    return out;
+  }
+
   function getDemoPose(t) {
-    if (state.exercise === 'glutebridge') return getGluteBridgeDemoPose(t);
-    if (state.exercise === 'bicepscurl') return getBicepsCurlDemoPose(t);
-    return getPushupDemoPose(t);
+    const base = getRawScenarioPose(state.exercise, t);
+    const b = state.demoFixBlend;
+    if (b <= 0.005 || base._scenario === 'perfect') return base;
+    // Blend smoothly toward perfect form when user taps "Fix Form"
+    const good = getRawScenarioPose(state.exercise, t, 'perfect');
+    const out = { _scenario: b >= 0.72 ? 'perfect' : base._scenario, _blended: true };
+    for (const k of NODE_KEYS) {
+      out[k] = {
+        x: lerp(base[k].x, good[k].x, b),
+        y: lerp(base[k].y, good[k].y, b),
+      };
+    }
+    return out;
   }
 
   /* =========================================================
@@ -2483,6 +2676,197 @@
   /* =========================================================
      8. BIOMECHANICS, REP STATE MACHINES & CALORIES
   ========================================================= */
+
+  /* =========================================================
+     8A. UNIVERSAL FORM-CORRECTION -> PROPER FORM COACH ENGINE
+         Covers ALL exercises & ALL continuous + rep-level issues
+  ========================================================= */
+  const FORM_CUES = {
+    // Push-Up
+    HIP_SAG:       { fix: 'Raise your hips, brace your core',                fixed: 'Good, hips are aligned now',       label: 'Raise Hips' },
+    HIP_PIKE:      { fix: 'Lower your hips, flatten your back',              fixed: 'Good, your back is flat now',      label: 'Lower Hips' },
+    KNEE_BEND:     { fix: 'Keep your legs straight',                         fixed: 'Good, legs are straight now',      label: 'Straighten Legs' },
+    SHALLOW_DEPTH: { fix: 'Go lower, bring chest closer to the floor',       fixed: 'Great depth',                      label: 'Go Deeper', rep: true },
+    PU_TOO_FAST:   { fix: 'Control the descent, slow down',                  fixed: 'Good controlled pace',             label: 'Slow Down', rep: true },
+    // Glute Bridge
+    OVER_ARCH:     { fix: 'Lower slightly, avoid arching your lower back',   fixed: 'Good neutral hip line now',        label: 'Ease Back' },
+    FEET_FAR:      { fix: 'Slide your feet closer to your hips',             fixed: 'Good foot position now',           label: 'Feet Closer' },
+    FEET_CLOSE:    { fix: 'Move your feet slightly forward',                 fixed: 'Good foot distance now',           label: 'Feet Forward' },
+    HEAD_LIFT:     { fix: 'Rest your head gently on the mat',                fixed: 'Good, head is relaxed flat now',   label: 'Rest Head' },
+    SHALLOW_LIFT:  { fix: 'Squeeze your glutes and lift hips a little higher', fixed: 'Great lift height',              label: 'Lift Higher', rep: true },
+    GB_TOO_FAST:   { fix: 'Slow down and pause briefly at the top',          fixed: 'Nice controlled hold',             label: 'Pause at Top', rep: true },
+    // Biceps Curl
+    ELBOW_DRIFT:   { fix: 'Pin your elbows to your sides',                   fixed: 'Good, elbows are locked in now',   label: 'Pin Elbows' },
+    BACK_SWAY:     { fix: 'Stand tall, keep your back straight',             fixed: 'Good, back is upright now',        label: 'Stand Tall' },
+    HALF_CURL:     { fix: 'Curl higher and squeeze your biceps at the top',  fixed: 'Full squeeze at the top',          label: 'Curl Higher', rep: true },
+    NO_EXT:        { fix: 'Lower your arms all the way down between reps',   fixed: 'Good full extension',              label: 'Full Extend', rep: true },
+    FAST_DROP:     { fix: 'Lower slowly and control the weight down',        fixed: 'Great slow control',               label: 'Control Drop', rep: true },
+    BC_TOO_FAST:   { fix: 'Slow down, control both up and down',             fixed: 'Good controlled tempo',            label: 'Slow Tempo', rep: true },
+  };
+
+  class FormCoachTracker {
+    constructor() {
+      this.active = new Map();     // code -> { badMs, goodMs, active, lastFixSpeakMs, fixOverride }
+      this.pendingRep = new Set(); // rep-level fault codes from prior rep
+      this.properUntilMs = 0;
+      this.lastProperText = '';
+    }
+    reset() {
+      this.active.clear();
+      this.pendingRep.clear();
+      this.properUntilMs = 0;
+      this.lastProperText = '';
+      this.renderStrip();
+    }
+    // Feed continuous frame issues (array of { code, msg? })
+    updateFrame(issues, dtSec, running) {
+      if (!running) {
+        this.renderStrip(issues);
+        return;
+      }
+      const now = performance.now();
+      const dtMs = Math.min(120, Math.max(10, (dtSec || 0.03) * 1000));
+      const present = new Map();
+      for (const iss of issues) present.set(iss.code, iss);
+
+      // Update currently detected issues
+      for (const [code, iss] of present.entries()) {
+        if (!FORM_CUES[code]) continue;
+        let entry = this.active.get(code);
+        if (!entry) {
+          entry = { badMs: 0, goodMs: 0, active: false, lastFixSpeakMs: 0, fixOverride: '' };
+          this.active.set(code, entry);
+        }
+        entry.badMs += dtMs;
+        entry.goodMs = 0;
+        entry.fixOverride = iss.msg || FORM_CUES[code].fix;
+        if (entry.badMs >= 200) {
+          const justActivated = !entry.active;
+          entry.active = true;
+          // Speak immediately on first activation, then periodically every 3.4s while still wrong
+          if (justActivated || now - entry.lastFixSpeakMs >= 3400) {
+            entry.lastFixSpeakMs = now;
+            voice.speak(entry.fixOverride, { priority: 1, cooldownKey: `fc-${code}`, cooldownMs: 2200 });
+          }
+        }
+      }
+
+      // Update absent issues (check if corrected!)
+      const newlyFixed = [];
+      for (const [code, entry] of this.active.entries()) {
+        if (present.has(code)) continue;
+        entry.badMs = 0;
+        entry.goodMs += dtMs;
+        if (!entry.active && entry.goodMs >= 300) {
+          this.active.delete(code);
+          continue;
+        }
+        if (entry.active && entry.goodMs >= 420) {
+          newlyFixed.push(code);
+          this.active.delete(code);
+        }
+      }
+
+      if (newlyFixed.length > 0) {
+        const meta = FORM_CUES[newlyFixed[0]];
+        const remainingActive = [...this.active.entries()].filter(([, e]) => e.active);
+        if (remainingActive.length > 0) {
+          const nextCode = remainingActive[0][0];
+          const nextMeta = FORM_CUES[nextCode];
+          const msg = `${meta.fixed}. Next, ${nextMeta.fix.toLowerCase()}.`;
+          voice.speak(msg, { priority: 2, cooldownKey: `fx-${newlyFixed[0]}`, cooldownMs: 900 });
+          showStageToast(`✓ ${meta.fixed}`, 'good');
+        } else if (this.pendingRep.size > 0) {
+          const repCode = [...this.pendingRep][0];
+          const repMeta = FORM_CUES[repCode];
+          const msg = `${meta.fixed}. Next rep, ${repMeta.fix.toLowerCase()}.`;
+          voice.speak(msg, { priority: 2, cooldownKey: `fx-${newlyFixed[0]}`, cooldownMs: 900 });
+          showStageToast(`✓ ${meta.fixed}`, 'good');
+        } else {
+          // ALL continuous & rep faults cleared -> announce PROPER FORM!
+          const msg = `${meta.fixed} — now it's in proper form.`;
+          this.properUntilMs = now + 2800;
+          this.lastProperText = msg;
+          sfx.good();
+          showStageToast(`✓ NOW IN PROPER FORM`, 'good');
+          voice.speak(msg, { priority: 2, cooldownKey: `proper-${newlyFixed[0]}`, cooldownMs: 1100 });
+        }
+      }
+
+      this.renderStrip();
+    }
+
+    // Call whenever a rep completes (returns true if we already spoke a proper-form confirmation)
+    onRepComplete(verdict, repIssueCodes) {
+      const now = performance.now();
+      const hadPending = this.pendingRep.size > 0;
+      const prevPending = [...this.pendingRep];
+      const activeCont = [...this.active.entries()].filter(([, e]) => e.active);
+
+      if (verdict === 'good' && repIssueCodes.length === 0 && activeCont.length === 0) {
+        if (hadPending) {
+          const fixedCode = prevPending[0];
+          const meta = FORM_CUES[fixedCode] || { fixed: 'Form corrected' };
+          this.pendingRep.clear();
+          const msg = `${meta.fixed} — now it's in proper form. Keep going.`;
+          this.properUntilMs = now + 3100;
+          this.lastProperText = msg;
+          this.renderStrip();
+          voice.speak(msg, { priority: 2, force: false });
+          showStageToast(`✓ NOW IN PROPER FORM!`, 'good');
+          return true;
+        }
+        return false;
+      }
+
+      // Track any rep-level errors so the very next clean rep triggers "now it's in proper form"
+      this.pendingRep.clear();
+      for (const code of repIssueCodes) {
+        if (FORM_CUES[code] && FORM_CUES[code].rep) {
+          this.pendingRep.add(code);
+        }
+      }
+      this.renderStrip();
+      return false;
+    }
+
+    renderStrip(previewIssues = null) {
+      const badge = $('fgBadge');
+      const txt = $('fgText');
+      if (!badge || !txt) return;
+      const now = performance.now();
+
+      const contList = previewIssues
+        ? previewIssues.filter((i) => FORM_CUES[i.code]).map((i) => ({ code: i.code, meta: FORM_CUES[i.code], msg: i.msg }))
+        : [...this.active.entries()].filter(([, e]) => e.active).map(([c, e]) => ({ code: c, meta: FORM_CUES[c], msg: e.fixOverride || FORM_CUES[c].fix }));
+
+      const repList = [...this.pendingRep].map((c) => FORM_CUES[c]).filter(Boolean);
+
+      if (contList.length > 0) {
+        badge.className = 'fg-pill bad';
+        badge.textContent = `⚠ FIX: ${contList.map((x) => x.meta.label.toUpperCase()).join(' · ')}`;
+        txt.textContent = `${contList[0].msg} → I'll confirm once you hit proper form.`;
+      } else if (repList.length > 0) {
+        badge.className = 'fg-pill warn';
+        badge.textContent = `NEXT REP: ${repList[0].label.toUpperCase()}`;
+        txt.textContent = `${repList[0].fix} → then you'll hear "now it's in proper form".`;
+      } else if (now < this.properUntilMs) {
+        badge.className = 'fg-pill good';
+        badge.textContent = '✓ PROPER FORM';
+        txt.textContent = this.lastProperText || 'Great alignment — keep going!';
+      } else if (state.running) {
+        badge.className = 'fg-pill good';
+        badge.textContent = '✓ PROPER FORM';
+        txt.textContent = `Clean ${exCfg().name.toLowerCase()} alignment — keep this steady control.`;
+      } else {
+        badge.className = 'fg-pill idle';
+        badge.textContent = 'FORM COACH';
+        txt.textContent = 'Guides mistakes live and speaks "now it's in proper form" when fixed.';
+      }
+    }
+  }
+  const formCoach = new FormCoachTracker();
+
   function smoothPose(raw) {
     const alpha = state.mode === 'demo' ? 0.55 : 0.36;
     if (!state.smoothedLm) {
@@ -2505,7 +2889,7 @@
     state.toastTimer = setTimeout(() => el.classList.remove('show'), 2100);
   }
 
-  function recordRepOutcome(verdict, score, errors, stats, cueText, isManual = false) {
+  function recordRepOutcome(verdict, score, errors, stats, cueText, isManual = false, repIssueCodes = []) {
     const cfg = exCfg();
     const repNum = state.reps.length + 1;
     const endSec = state.elapsedSec;
@@ -2578,10 +2962,13 @@
       untilMs: performance.now() + 2050,
     };
 
+    const confirmedProper = formCoach.onRepComplete(verdict, repIssueCodes);
     if (verdict === 'good') {
       sfx.good();
-      showStageToast(`REP ${repNum} · CORRECT ✓ (${rep.score}%)`, 'good');
-      voice.speak(repNum % 3 === 0 ? `Rep ${repNum}. Great form, keep going.` : `${repNum}`, { priority: 2 });
+      if (!confirmedProper) {
+        showStageToast(`REP ${repNum} · CORRECT ✓ (${rep.score}%)`, 'good');
+        voice.speak(repNum % 3 === 0 ? `Rep ${repNum}. Proper form, keep going.` : `${repNum}`, { priority: 2 });
+      }
     } else if (verdict === 'warn') {
       sfx.warn();
       showStageToast(`REP ${repNum} · NEEDS FIX: ${errors[0] || 'Form tweak'}`, 'warn');
@@ -2622,14 +3009,15 @@
     state.liveFormScore = Math.round(clamp(liveScore, 15, 100));
 
     if (!state.running || elbow === null) {
+      formCoach.updateFrame(liveIssues, 0.03, false);
       updateTelemetryUI({ primary: elbow, body, knee, headLine, hipSignedDev });
       return;
     }
 
+    formCoach.updateFrame(liveIssues, state.lastDtSec || 0.03, true);
     for (const iss of liveIssues) {
       state.repErrors.add(iss.label);
       if (!state.repErrorDetails.includes(iss.msg)) state.repErrorDetails.push(iss.msg);
-      voice.speak(iss.msg, { priority: 1, cooldownKey: iss.code, cooldownMs: 3400 });
     }
 
     if (body !== null) {
@@ -2661,19 +3049,23 @@
         const errs = [...state.repErrors];
         const cues = [...state.repErrorDetails];
 
+        const repCodes = [];
         if (lowest > 112) {
           repScore -= 38;
           errs.unshift('Shallow Depth');
           cues.unshift('Go lower, bring chest closer to the floor.');
+          repCodes.push('SHALLOW_DEPTH');
         } else if (lowest > 99) {
           repScore -= 18;
           errs.push('Slightly Shallow');
           cues.push('Drop a little deeper next rep.');
+          repCodes.push('SHALLOW_DEPTH');
         }
         if (state.descentDurSec < 0.36) {
           repScore -= 20;
           errs.push('Too Fast');
           cues.push('Control the descent, slow down.');
+          repCodes.push('PU_TOO_FAST');
         }
         if (state.repBodyMin < 148) repScore -= 36;
         else if (state.repBodyMin < 159) repScore -= 18;
@@ -2691,7 +3083,9 @@
         recordRepOutcome(
           verdict, repScore, errs,
           { lowestElbow: lowest, bodyMin: state.repBodyMin, kneeMin: state.repKneeMin },
-          cues[0] || 'Keep your core tight and elbows steady.'
+          cues[0] || 'Keep your core tight and elbows steady.',
+          false,
+          repCodes
         );
 
         state.repPhase = 'UP';
@@ -2747,14 +3141,15 @@
     state.liveFormScore = Math.round(clamp(liveScore, 15, 100));
 
     if (!state.running) {
+      formCoach.updateFrame(liveIssues, dtSec, false);
       updateTelemetryUI({ primary: torsoLift, body, knee, headLine, hipSignedDev: normHipRel });
       return;
     }
 
+    formCoach.updateFrame(liveIssues, dtSec, true);
     for (const iss of liveIssues) {
       state.repErrors.add(iss.label);
       if (!state.repErrorDetails.includes(iss.msg)) state.repErrorDetails.push(iss.msg);
-      voice.speak(iss.msg, { priority: 1, cooldownKey: iss.code, cooldownMs: 3400 });
     }
 
     if (state.repPhase === 'DOWN') {
@@ -2793,14 +3188,17 @@
           const errs = [...state.repErrors];
           const cues = [...state.repErrorDetails];
 
+          const repCodes = [];
           if (state.maxTorsoLift < 15.0) {
             repScore -= 40;
             errs.unshift('Shallow Lift');
             cues.unshift('Squeeze your glutes and lift hips a little higher.');
+            repCodes.push('SHALLOW_LIFT');
           } else if (state.maxTorsoLift < 18.0) {
             repScore -= 16;
             errs.push('Lift Slightly Higher');
             cues.push('Lift gently up to a straight shoulder-to-knee line.');
+            repCodes.push('SHALLOW_LIFT');
           }
 
           if (errs.includes('Over-Arch')) {
@@ -2829,6 +3227,7 @@
             repScore -= 22;
             errs.push('Too Fast / No Hold');
             cues.push('Slow down and pause briefly at the top.');
+            repCodes.push('GB_TOO_FAST');
           }
 
           repScore = clamp(repScore, 18, 100);
@@ -2853,7 +3252,9 @@
               headLiftMax: state.repHeadLiftMax,
               holdSec: state.repHoldSec,
             },
-            cues[0] || 'Keep your glutes squeezed, neck relaxed, and lower smoothly.'
+            cues[0] || 'Keep your glutes squeezed, neck relaxed, and lower smoothly.',
+            false,
+            repCodes
           );
         }
 
@@ -2889,14 +3290,14 @@
     const liveIssues = [];
     if (drift !== null && drift > 34) {
       liveScore -= 36;
-      liveIssues.push({ code: 'ELBOW_DRIFT_BAD', msg: 'Stop swinging elbows forward, lock them at your ribs', label: 'Elbow Drift' });
+      liveIssues.push({ code: 'ELBOW_DRIFT', msg: 'Stop swinging elbows forward, lock them at your ribs', label: 'Elbow Drift' });
     } else if (drift !== null && drift > 24) {
       liveScore -= 18;
       liveIssues.push({ code: 'ELBOW_DRIFT', msg: 'Pin your elbows to your sides', label: 'Elbow Drift' });
     }
     if (torsoLean > 17) {
       liveScore -= 36;
-      liveIssues.push({ code: 'BACK_SWAY_BAD', msg: 'Stop leaning back, brace your core', label: 'Back Sway' });
+      liveIssues.push({ code: 'BACK_SWAY', msg: 'Stop leaning back, brace your core', label: 'Back Sway' });
     } else if (torsoLean > 11) {
       liveScore -= 18;
       liveIssues.push({ code: 'BACK_SWAY', msg: 'Stand tall, keep your back straight', label: 'Back Sway' });
@@ -2904,14 +3305,15 @@
     state.liveFormScore = Math.round(clamp(liveScore, 15, 100));
 
     if (!state.running || elbow === null) {
+      formCoach.updateFrame(liveIssues, dtSec, false);
       updateTelemetryUI({ primary: elbow, body, knee, headLine, hipSignedDev: 0, drift, lean: torsoLean });
       return;
     }
 
+    formCoach.updateFrame(liveIssues, dtSec, true);
     for (const iss of liveIssues) {
       state.repErrors.add(iss.label);
       if (!state.repErrorDetails.includes(iss.msg)) state.repErrorDetails.push(iss.msg);
-      voice.speak(iss.msg, { priority: 1, cooldownKey: iss.code, cooldownMs: 3200 });
     }
 
     const finalizeCurlRep = (partialBottom) => {
@@ -2923,20 +3325,24 @@
         const errs = [...state.repErrors];
         const cues = [...state.repErrorDetails];
 
+        const repCodes = [];
         if (lowest > 78) {
           repScore -= 36;
           errs.unshift('Half Curl');
           cues.unshift('Curl higher and squeeze your biceps at the top.');
+          repCodes.push('HALF_CURL');
         } else if (lowest > 62) {
           repScore -= 16;
           errs.push('Squeeze Higher');
           cues.push('Bring the weight slightly higher next rep.');
+          repCodes.push('HALF_CURL');
         }
 
         if (partialBottom) {
           repScore -= 24;
           if (!errs.includes('No Full Extension')) errs.push('No Full Extension');
           cues.unshift('Lower your arms all the way down between reps.');
+          repCodes.push('NO_EXT');
         }
 
         if (state.curlMaxDrift > 34) repScore -= 36;
@@ -2949,10 +3355,12 @@
           repScore -= 20;
           errs.push('Fast Drop');
           cues.push('Lower slowly and control the weight down.');
+          repCodes.push('FAST_DROP');
         } else if (dur < 1.15) {
           repScore -= 16;
           errs.push('Too Fast');
           cues.push('Slow down, control both up and down.');
+          repCodes.push('BC_TOO_FAST');
         }
 
         repScore = clamp(repScore, 18, 100);
@@ -2972,7 +3380,9 @@
             eccentricSec: eccDur,
             holdSec: state.repHoldSec,
           },
-          cues[0] || 'Keep elbows pinned, back straight, and lower with control.'
+          cues[0] || 'Keep elbows pinned, back straight, and lower with control.',
+          false,
+          repCodes
         );
       }
     };
@@ -3042,6 +3452,7 @@
   }
 
   function processPoseFrame(rawPts, nowMs, dtSec = 0.03) {
+    state.lastDtSec = dtSec;
     const lm = smoothPose(rawPts);
     if (state.exercise === 'glutebridge') processGluteBridgeFrame(lm, dtSec);
     else if (state.exercise === 'bicepscurl') processBicepsCurlFrame(lm, dtSec);
@@ -3505,6 +3916,386 @@
     }
   }
 
+
+  /* =========================================================
+     9A. PURE-CANVAS 3D 360° ORBIT MODEL RENDERER (OFFLINE)
+         Perspective projection + Painter Z-sort + shaded limbs
+         + bilateral arms/legs + face visor + dumbbells
+  ========================================================= */
+  function shadeHex(hex, factor) {
+    const clean = hex.replace('#', '');
+    const n = parseInt(clean, 16);
+    const r = clamp(Math.round(((n >> 16) & 255) * factor), 0, 255);
+    const g = clamp(Math.round(((n >> 8) & 255) * factor), 0, 255);
+    const b = clamp(Math.round((n & 255) * factor), 0, 255);
+    return `rgb(${r},${g},${b})`;
+  }
+
+  function build3DSkeleton(lm, exercise) {
+    // Convert normalized 2D side landmarks (0..1, floorY ~ 0.78) to centered world 3D coords
+    // World: X = left/right along body length, Y = UP (+ above floor), Z = depth (left/right anatomical width)
+    const S = exercise === 'bicepscurl' ? 3.55 : 3.2;
+    const floorY = exercise === 'pushup' ? 0.78 : exercise === 'glutebridge' ? 0.77 : 0.785;
+    const cx = exercise === 'glutebridge' ? 0.52 : 0.48;
+    const conv = (p, z = 0) => ({ x: (p.x - cx) * S, y: (floorY - p.y) * S, z });
+
+    const hw = exercise === 'bicepscurl'
+      ? { sh: 0.25, el: 0.27, wr: 0.27, hip: 0.14, kn: 0.15, ak: 0.15 }
+      : exercise === 'glutebridge'
+        ? { sh: 0.22, el: 0.29, wr: 0.31, hip: 0.13, kn: 0.14, ak: 0.14 }
+        : { sh: 0.24, el: 0.34, wr: 0.29, hip: 0.13, kn: 0.11, ak: 0.11 };
+
+    const headC = conv(lm.head, 0);
+    const shC   = conv(lm.shoulder, 0);
+    const hipC  = conv(lm.hip, 0);
+    const neckC = {
+      x: lerp(shC.x, headC.x, 0.42),
+      y: lerp(shC.y, headC.y, 0.42),
+      z: 0,
+    };
+
+    return {
+      head: headC,
+      neck: neckC,
+      chest: shC,
+      pelvis: hipC,
+      shL: conv(lm.shoulder,  hw.sh),
+      shR: conv(lm.shoulder, -hw.sh),
+      elL: conv(lm.elbow,     hw.el),
+      elR: conv(lm.elbow,    -hw.el),
+      wrL: conv(lm.wrist,     hw.wr),
+      wrR: conv(lm.wrist,    -hw.wr),
+      hipL: conv(lm.hip,      hw.hip),
+      hipR: conv(lm.hip,     -hw.hip),
+      knL: conv(lm.knee,      hw.kn),
+      knR: conv(lm.knee,     -hw.kn),
+      akL: conv(lm.ankle,     hw.ak),
+      akR: conv(lm.ankle,    -hw.ak),
+    };
+  }
+
+  function makeProjector(w, h, cam, targetY) {
+    const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const dist = 3.55 / cam.zoom;
+    const fov = Math.min(w, h) * 0.94;
+    return (pt) => {
+      const px = pt.x, py = pt.y - targetY, pz = pt.z;
+      // Rotate around Y axis (yaw — unlimited 360°)
+      const x1 = px * cy - pz * sy;
+      const z1 = px * sy + pz * cy;
+      // Rotate around X axis (pitch)
+      const y2 = py * cp - z1 * sp;
+      const z2 = py * sp + z1 * cp + dist;
+      if (z2 < 0.25) return null;
+      const s = fov / z2;
+      return { x: w * 0.5 + x1 * s, y: h * 0.52 - y2 * s, z: z2, s };
+    };
+  }
+
+  function render3DScene(targetCtx, w, h, lm, exercise, nowMs) {
+    const cam = state.cam3d;
+    // Soft studio radial gradient backdrop
+    const bg = targetCtx.createRadialGradient(w * 0.5, h * 0.36, 40, w * 0.5, h * 0.5, Math.max(w, h) * 0.72);
+    bg.addColorStop(0, '#162235');
+    bg.addColorStop(0.62, '#0c121c');
+    bg.addColorStop(1, '#06080d');
+    targetCtx.fillStyle = bg;
+    targetCtx.fillRect(0, 0, w, h);
+
+    const targetY = exercise === 'bicepscurl' ? 0.94 : 0.36;
+    const proj = makeProjector(w, h, cam, targetY);
+
+    // 1. Perspective 3D Floor Grid
+    targetCtx.save();
+    const gridHalf = 2.4;
+    const gridStep = 0.4;
+    targetCtx.lineWidth = 1;
+    for (let g = -gridHalf; g <= gridHalf + 0.001; g += gridStep) {
+      const a1 = proj({ x: g, y: 0, z: -gridHalf });
+      const b1 = proj({ x: g, y: 0, z:  gridHalf });
+      if (a1 && b1) {
+        targetCtx.strokeStyle = Math.abs(g) < 0.01 ? 'rgba(34,211,238,0.22)' : 'rgba(255,255,255,0.055)';
+        targetCtx.beginPath(); targetCtx.moveTo(a1.x, a1.y); targetCtx.lineTo(b1.x, b1.y); targetCtx.stroke();
+      }
+      const a2 = proj({ x: -gridHalf, y: 0, z: g });
+      const b2 = proj({ x:  gridHalf, y: 0, z: g });
+      if (a2 && b2) {
+        targetCtx.strokeStyle = Math.abs(g) < 0.01 ? 'rgba(34,211,238,0.22)' : 'rgba(255,255,255,0.055)';
+        targetCtx.beginPath(); targetCtx.moveTo(a2.x, a2.y); targetCtx.lineTo(b2.x, b2.y); targetCtx.stroke();
+      }
+    }
+
+    // 2. 3D Exercise Mat
+    const matW = exercise === 'bicepscurl' ? 0.95 : 1.25;
+    const matD = 0.56;
+    const mc = [
+      proj({ x: -matW, y: 0.006, z: -matD }),
+      proj({ x:  matW, y: 0.006, z: -matD }),
+      proj({ x:  matW, y: 0.006, z:  matD }),
+      proj({ x: -matW, y: 0.006, z:  matD }),
+    ];
+    if (mc.every(Boolean)) {
+      targetCtx.fillStyle = 'rgba(13, 21, 34, 0.92)';
+      targetCtx.strokeStyle = 'rgba(183, 255, 46, 0.42)';
+      targetCtx.lineWidth = 2;
+      targetCtx.beginPath();
+      targetCtx.moveTo(mc[0].x, mc[0].y);
+      for (let i = 1; i < 4; i++) targetCtx.lineTo(mc[i].x, mc[i].y);
+      targetCtx.closePath();
+      targetCtx.fill();
+      targetCtx.stroke();
+    }
+
+    // 3. Soft directional ground contact shadow under torso/legs
+    const j3 = build3DSkeleton(lm, exercise);
+    const shPoints = [j3.chest, j3.pelvis, j3.knL, j3.knR, j3.akL, j3.akR, j3.wrL, j3.wrR];
+    const shadowPoly = [];
+    for (const sp of shPoints) {
+      const p = proj({ x: sp.x, y: 0.012, z: sp.z });
+      if (p) shadowPoly.push(p);
+    }
+    if (shadowPoly.length) {
+      targetCtx.fillStyle = 'rgba(0,0,0,0.42)';
+      for (const sp of shadowPoly) {
+        const rx = clamp(0.16 * sp.s, 10, 68);
+        const ry = rx * clamp(Math.sin(cam.pitch), 0.24, 0.85);
+        targetCtx.beginPath();
+        targetCtx.ellipse(sp.x, sp.y, rx, ry, 0, 0, Math.PI * 2);
+        targetCtx.fill();
+      }
+    }
+    targetCtx.restore();
+
+    // 4. Determine live biomechanics tint colors
+    const isBridge = exercise === 'glutebridge';
+    const isCurl   = exercise === 'bicepscurl';
+    let bodyHighlight = '#22d3ee';
+    let armHighlight  = '#3b82f6';
+    let legHighlight  = '#38bdf8';
+
+    if (isBridge) {
+      const b = state.lastAngles.body;
+      const lift = state.lastAngles.torsoLift || 0;
+      const rel = state.lastAngles.hipRel ?? -1;
+      const kn = state.lastAngles.knee;
+      const overArch = lift > 31 || (rel > 0.145 && b !== null && b < 164 && (kn === null || kn <= 118));
+      bodyHighlight = overArch ? '#ff4757' : (b !== null && b >= 165 && lift >= 16 ? '#b7ff2e' : (lift >= 7.5 ? '#ff9f1c' : '#22d3ee'));
+      legHighlight = kn === null ? '#38bdf8' : (kn > 118 || kn < 54 ? '#ff9f1c' : '#b7ff2e');
+    } else if (isCurl) {
+      const ln = state.lastAngles.lean;
+      const drf = state.lastAngles.drift;
+      bodyHighlight = ln === null ? '#22d3ee' : (ln > 17 ? '#ff4757' : ln > 11 ? '#ff9f1c' : '#b7ff2e');
+      armHighlight  = drf === null ? '#38bdf8' : (drf > 34 ? '#ff4757' : drf > 24 ? '#ff9f1c' : '#b7ff2e');
+    } else {
+      const b = state.lastAngles.body;
+      const kn = state.lastAngles.knee;
+      bodyHighlight = b === null ? '#22d3ee' : (b < 150 ? '#ff4757' : b < 160 ? '#ff9f1c' : '#b7ff2e');
+      legHighlight  = kn === null ? '#38bdf8' : (kn < 152 ? '#ff4757' : kn < 160 ? '#ff9f1c' : '#b7ff2e');
+    }
+
+    // 5. Collect 3D primitives for Z-sorted Painter's rendering
+    const items = [];
+    const addCapsule = (a, b, rWorld, baseHex, rimHex = null) => {
+      const pa = proj(a), pb = proj(b);
+      if (!pa || !pb) return;
+      items.push({
+        type: 'cap',
+        z: (pa.z + pb.z) * 0.5,
+        pa, pb,
+        r: Math.max(3, rWorld * ((pa.s + pb.s) * 0.5)),
+        baseHex,
+        rimHex,
+      });
+    };
+    const addSphere = (a, rWorld, baseHex, rimHex = null, tag = null) => {
+      const pa = proj(a);
+      if (!pa) return;
+      items.push({
+        type: 'sph',
+        z: pa.z,
+        pa,
+        r: Math.max(3, rWorld * pa.s),
+        baseHex,
+        rimHex,
+        tag,
+      });
+    };
+
+    // Anatomical torso & limbs
+    addCapsule(j3.pelvis, j3.chest, 0.145, '#223149', bodyHighlight);
+    addCapsule(j3.shL, j3.shR, 0.088, '#2d3f5e', null);
+    addCapsule(j3.hipL, j3.hipR, 0.092, '#1f2d44', bodyHighlight);
+    addCapsule(j3.chest, j3.neck, 0.068, '#324766', null);
+
+    // Legs (bilateral)
+    addCapsule(j3.hipL, j3.knL, 0.072, '#2a3c58', legHighlight);
+    addCapsule(j3.knL,  j3.akL, 0.056, '#23334c', legHighlight);
+    addCapsule(j3.hipR, j3.knR, 0.072, '#24344e', legHighlight);
+    addCapsule(j3.knR,  j3.akR, 0.056, '#1e2c42', legHighlight);
+
+    // Sneakers / feet
+    const footDirX = isBridge ? 0.12 : isCurl ? 0.13 : -0.05;
+    addCapsule(j3.akL, { x: j3.akL.x + footDirX, y: Math.max(0.03, j3.akL.y - 0.01), z: j3.akL.z }, 0.044, '#b7ff2e', '#e5ff9c');
+    addCapsule(j3.akR, { x: j3.akR.x + footDirX, y: Math.max(0.03, j3.akR.y - 0.01), z: j3.akR.z }, 0.044, '#9ee625', '#d9ff82');
+
+    // Arms (bilateral)
+    addCapsule(j3.shL, j3.elL, 0.056, '#364d70', armHighlight);
+    addCapsule(j3.elL, j3.wrL, 0.047, '#3c567d', isCurl && state.lastAngles.elbow !== null && state.lastAngles.elbow <= 62 ? '#b7ff2e' : null);
+    addCapsule(j3.shR, j3.elR, 0.056, '#2e4361', armHighlight);
+    addCapsule(j3.elR, j3.wrR, 0.047, '#344c6e', isCurl && state.lastAngles.elbow !== null && state.lastAngles.elbow <= 62 ? '#b7ff2e' : null);
+
+    // Dumbbells for Biceps Curl (both hands!)
+    if (isCurl) {
+      [j3.wrL, j3.wrR].forEach((wr) => {
+        const dz = 0.085;
+        addCapsule({ x: wr.x, y: wr.y, z: wr.z - dz }, { x: wr.x, y: wr.y, z: wr.z + dz }, 0.018, '#94a3b8', '#e2e8f0');
+        addSphere({ x: wr.x, y: wr.y, z: wr.z - dz }, 0.052, '#1e293b', '#b7ff2e');
+        addSphere({ x: wr.x, y: wr.y, z: wr.z + dz }, 0.052, '#1e293b', '#b7ff2e');
+      });
+    }
+
+    // Joints + Head with directional face visor so 360° orientation is unmistakable!
+    addSphere(j3.shL, 0.062, '#3d567c', state.selectedNodeKey === 'shoulder' ? '#22d3ee' : null);
+    addSphere(j3.shR, 0.062, '#334868');
+    addSphere(j3.elL, 0.050, '#44608a', state.selectedNodeKey === 'elbow' ? '#22d3ee' : null);
+    addSphere(j3.elR, 0.050, '#395275');
+    addSphere(j3.hipL, 0.062, '#2a3c58', state.selectedNodeKey === 'hip' ? '#22d3ee' : bodyHighlight);
+    addSphere(j3.hipR, 0.062, '#23334c');
+    addSphere(j3.knL, 0.054, '#324869', state.selectedNodeKey === 'knee' ? '#22d3ee' : legHighlight);
+    addSphere(j3.knR, 0.054, '#293c58');
+    addSphere(j3.wrL, 0.038, '#b7ff2e');
+    addSphere(j3.wrR, 0.038, '#9ee625');
+    addSphere(j3.head, 0.115, '#465f86', state.selectedNodeKey === 'head' ? '#22d3ee' : '#94a3b8', 'head');
+
+    // Face visor pointing forward/down according to exercise orientation
+    const headFwd = isBridge ? { x: 0.01, y: 0.09, z: 0 }
+      : isCurl ? { x: 0.095, y: 0.01, z: 0 }
+      : { x: 0.055, y: -0.075, z: 0 };
+    addCapsule(
+      { x: j3.head.x + headFwd.x, y: j3.head.y + headFwd.y, z: -0.055 },
+      { x: j3.head.x + headFwd.x, y: j3.head.y + headFwd.y, z:  0.055 },
+      0.025, '#22d3ee', '#e0faff'
+    );
+
+    // Sort back-to-front (largest depth Z first)
+    items.sort((a, b) => b.z - a.z);
+
+    targetCtx.save();
+    for (const it of items) {
+      if (it.type === 'cap') {
+        targetCtx.lineCap = 'round';
+        // Outer shadow rim
+        targetCtx.strokeStyle = it.rimHex ? it.rimHex : shadeHex(it.baseHex, 0.55);
+        targetCtx.lineWidth = it.r * 2.15;
+        targetCtx.beginPath(); targetCtx.moveTo(it.pa.x, it.pa.y); targetCtx.lineTo(it.pb.x, it.pb.y); targetCtx.stroke();
+        // Main limb cylinder
+        targetCtx.strokeStyle = it.baseHex;
+        targetCtx.lineWidth = it.r * 1.82;
+        targetCtx.beginPath(); targetCtx.moveTo(it.pa.x, it.pa.y); targetCtx.lineTo(it.pb.x, it.pb.y); targetCtx.stroke();
+        // Specular highlight stripe offset slightly toward studio top light
+        targetCtx.strokeStyle = shadeHex(it.baseHex, 1.48);
+        targetCtx.lineWidth = Math.max(2, it.r * 0.56);
+        targetCtx.beginPath();
+        targetCtx.moveTo(it.pa.x - it.r * 0.22, it.pa.y - it.r * 0.28);
+        targetCtx.lineTo(it.pb.x - it.r * 0.22, it.pb.y - it.r * 0.28);
+        targetCtx.stroke();
+      } else {
+        const g = targetCtx.createRadialGradient(
+          it.pa.x - it.r * 0.3, it.pa.y - it.r * 0.35, Math.max(1, it.r * 0.1),
+          it.pa.x, it.pa.y, it.r * 1.05
+        );
+        g.addColorStop(0, shadeHex(it.baseHex, 1.65));
+        g.addColorStop(0.55, it.baseHex);
+        g.addColorStop(1, shadeHex(it.baseHex, 0.42));
+        targetCtx.fillStyle = g;
+        targetCtx.beginPath();
+        targetCtx.arc(it.pa.x, it.pa.y, it.r, 0, Math.PI * 2);
+        targetCtx.fill();
+        if (it.rimHex) {
+          targetCtx.strokeStyle = it.rimHex;
+          targetCtx.lineWidth = 2.2;
+          targetCtx.stroke();
+        }
+      }
+    }
+
+    // 6. Optional 3D Skeleton overlay + tappable node hit-areas
+    state.nodeHitAreas = [];
+    const centerNodes = [
+      ['head', j3.head], ['shoulder', j3.chest], ['elbow', j3.elL],
+      ['wrist', j3.wrL], ['hip', j3.pelvis], ['knee', j3.knL], ['ankle', j3.akL],
+    ];
+    if (state.showSkeleton) {
+      const segs = [
+        [j3.akL, j3.knL, legHighlight], [j3.knL, j3.hipL, legHighlight],
+        [j3.hipL, j3.shL, bodyHighlight], [j3.chest, j3.head, '#22d3ee'],
+        [j3.shL, j3.elL, armHighlight], [j3.elL, j3.wrL, '#22d3ee'],
+      ];
+      targetCtx.lineWidth = 3;
+      targetCtx.lineCap = 'round';
+      for (const [a, b, col] of segs) {
+        const pa = proj(a), pb = proj(b);
+        if (pa && pb) {
+          targetCtx.strokeStyle = col;
+          targetCtx.beginPath(); targetCtx.moveTo(pa.x, pa.y); targetCtx.lineTo(pb.x, pb.y); targetCtx.stroke();
+        }
+      }
+    }
+    for (const [k, pt3] of centerNodes) {
+      const p = proj(pt3);
+      if (!p) continue;
+      state.nodeHitAreas.push({ key: k, x: p.x, y: p.y, r: 28 });
+      const sel = state.selectedNodeKey === k;
+      if (state.showSkeleton || sel) {
+        targetCtx.beginPath();
+        targetCtx.arc(p.x, p.y, sel ? 12 : 6, 0, Math.PI * 2);
+        targetCtx.fillStyle = sel ? 'rgba(34,211,238,0.32)' : 'rgba(9,12,16,0.55)';
+        targetCtx.fill();
+        targetCtx.beginPath();
+        targetCtx.arc(p.x, p.y, sel ? 6.5 : 4.2, 0, Math.PI * 2);
+        targetCtx.fillStyle = sel ? '#22d3ee' : '#ffffff';
+        targetCtx.fill();
+      }
+    }
+
+    // 7. 3D floating angle tags
+    if (state.showAngles) {
+      const tag = (pt3, txt, col) => {
+        const p = proj(pt3);
+        if (!p) return;
+        targetCtx.font = 'bold 11.5px -apple-system, sans-serif';
+        const tw = targetCtx.measureText(txt).width;
+        targetCtx.fillStyle = 'rgba(9,12,16,0.82)';
+        fillRoundRect(targetCtx, p.x - tw * 0.5 - 6, p.y - 26, tw + 12, 18, 5);
+        targetCtx.fillStyle = col;
+        targetCtx.fillText(txt, p.x - tw * 0.5, p.y - 13);
+      };
+      if (isBridge) {
+        if (state.lastAngles.body !== null) tag(j3.pelvis, `Hip ${Math.round(state.lastAngles.body)}°`, bodyHighlight);
+        if (state.lastAngles.knee !== null) tag(j3.knL, `Knee ${Math.round(state.lastAngles.knee)}°`, legHighlight);
+      } else if (isCurl) {
+        if (state.lastAngles.elbow !== null) tag(j3.elL, `Curl ${Math.round(state.lastAngles.elbow)}°`, armHighlight);
+        if (state.lastAngles.lean !== null) tag(j3.pelvis, `Lean ${Math.round(state.lastAngles.lean)}°`, bodyHighlight);
+      } else {
+        if (state.lastAngles.elbow !== null) tag(j3.elL, `${Math.round(state.lastAngles.elbow)}°`, '#22d3ee');
+        if (state.lastAngles.body !== null) tag(j3.pelvis, `${Math.round(state.lastAngles.body)}°`, bodyHighlight);
+      }
+    }
+
+    // Subtle bottom-right yaw/pitch telemetry
+    const yawDeg = Math.round((((cam.yaw * 180) / Math.PI) % 360 + 360) % 360);
+    const pitchDeg = Math.round((cam.pitch * 180) / Math.PI);
+    const labEl = $('orbitAnglesLabel');
+    if (labEl) labEl.textContent = `YAW ${yawDeg}° · PITCH ${pitchDeg}°`;
+    targetCtx.font = 'bold 11.5px -apple-system, sans-serif';
+    targetCtx.fillStyle = 'rgba(255,255,255,0.58)';
+    targetCtx.textAlign = 'right';
+    targetCtx.fillText(`${exCfg().short} · ${state.demoScenario.replace('_', ' ').toUpperCase()}${state.demoFixActive ? ' → FIXED ✓' : ''}`, w - 14, h - 14);
+    targetCtx.textAlign = 'left';
+    targetCtx.restore();
+  }
+
   function renderLoop(nowMs) {
     if (!state.lastTickMs) state.lastTickMs = nowMs;
     const dt = Math.min(0.1, (nowMs - state.lastTickMs) / 1000);
@@ -3525,22 +4316,39 @@
       updateKPIs();
     }
 
-    if (state.mode === 'demo') {
-      drawGymBackdrop(ctx, w, h);
-      if (state.running) state.demoTime += dt;
-      else state.demoTime += dt * 0.35;
+    // Smooth Fix-Form blend transition & 3D camera inertia
+    const targetFix = state.demoFixActive ? 1 : 0;
+    state.demoFixBlend = lerp(state.demoFixBlend, targetFix, Math.min(1, dt * 4.5));
+    if (state.mode === 'demo3d') {
+      const c3 = state.cam3d;
+      if (c3.autoOrbit && !c3.dragging) c3.targetYaw += dt * 0.72;
+      c3.yaw   = lerp(c3.yaw, c3.targetYaw, Math.min(1, dt * 10));
+      c3.pitch = lerp(c3.pitch, c3.targetPitch, Math.min(1, dt * 10));
+      c3.zoom  = lerp(c3.zoom, c3.targetZoom, Math.min(1, dt * 10));
+    }
+
+    if (state.mode === 'demo' || state.mode === 'demo3d') {
+      const spd = state.mode === 'demo3d' ? state.demoSpeed : 1.0;
+      if (state.running) state.demoTime += dt * spd;
+      else state.demoTime += dt * (state.mode === 'demo3d' ? 0.85 * spd : 0.35);
       const raw = getDemoPose(state.demoTime);
       processPoseFrame(raw, nowMs, dt);
       if (state.smoothedLm) {
-        drawDemoBody(ctx, state.smoothedLm, w, h, state.exercise);
-        if (state.showSkeleton) drawSkeleton(state.smoothedLm, w, h);
+        if (state.mode === 'demo3d') {
+          render3DScene(ctx, w, h, state.smoothedLm, state.exercise, nowMs);
+        } else {
+          drawGymBackdrop(ctx, w, h);
+          drawDemoBody(ctx, state.smoothedLm, w, h, state.exercise);
+          if (state.showSkeleton) drawSkeleton(state.smoothedLm, w, h);
+        }
       }
-      ctx.fillStyle = 'rgba(255,255,255,0.48)';
+      ctx.fillStyle = 'rgba(255,255,255,0.52)';
       ctx.font = 'bold 12px -apple-system, sans-serif';
+      const fixTag = state.demoFixActive ? ' · FIXED ✓' : '';
       const label = state.running
-        ? `${exCfg().short} DEMO · ${raw._scenario.replace('_', ' ').toUpperCase()}`
-        : `${exCfg().short} PREVIEW · TAP "START & RECORD"`;
-      ctx.fillText(label, 14, h - 14);
+        ? `${exCfg().short} ${state.mode === 'demo3d' ? '3D' : 'DEMO'} · ${raw._scenario.replace('_', ' ').toUpperCase()}${fixTag}`
+        : `${exCfg().short} ${state.mode === 'demo3d' ? '3D 360° DEMO' : 'PREVIEW'} · ${raw._scenario.replace('_', ' ').toUpperCase()}${fixTag}`;
+      if (state.mode !== 'demo3d') ctx.fillText(label, 14, h - 14);
     } else {
       if (video.readyState >= 2) {
         ctx.save();
@@ -3587,10 +4395,10 @@
     state.rafId = requestAnimationFrame(renderLoop);
   }
 
-  canvas.addEventListener('pointerdown', (e) => {
+  function selectNodeAtCanvasPos(clientX, clientY) {
     const rect = canvas.getBoundingClientRect();
-    const cx = ((e.clientX - rect.left) / rect.width) * canvas.width;
-    const cy = ((e.clientY - rect.top) / rect.height) * canvas.height;
+    const cx = ((clientX - rect.left) / rect.width) * canvas.width;
+    const cy = ((clientY - rect.top) / rect.height) * canvas.height;
     let best = null, bestDist = 42;
     for (const n of state.nodeHitAreas) {
       const d = Math.hypot(cx - n.x, cy - n.y);
@@ -3602,7 +4410,80 @@
       const prim = state.exercise === 'glutebridge' ? state.lastAngles.torsoLift : state.lastAngles.elbow;
       updateTelemetryUI({ primary: prim, body: state.lastAngles.body, knee: state.lastAngles.knee, headLine: state.lastAngles.head, hipSignedDev: 0, drift: state.lastAngles.drift, lean: state.lastAngles.lean });
     }
+  }
+
+  canvas.addEventListener('pointerdown', (e) => {
+    if (state.mode !== 'demo3d') {
+      selectNodeAtCanvasPos(e.clientX, e.clientY);
+      return;
+    }
+    const c3 = state.cam3d;
+    c3.dragging = true;
+    c3.moved = false;
+    c3.downX = c3.lastX = e.clientX;
+    c3.downY = c3.lastY = e.clientY;
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
   });
+
+  canvas.addEventListener('pointermove', (e) => {
+    if (state.mode !== 'demo3d' || !state.cam3d.dragging) return;
+    const c3 = state.cam3d;
+    const dx = e.clientX - c3.lastX;
+    const dy = e.clientY - c3.lastY;
+    c3.lastX = e.clientX;
+    c3.lastY = e.clientY;
+    if (Math.hypot(e.clientX - c3.downX, e.clientY - c3.downY) > 6) c3.moved = true;
+    c3.targetYaw -= dx * 0.011;
+    c3.targetPitch = clamp(c3.targetPitch + dy * 0.008, 0.08, 1.44);
+    if (c3.moved) {
+      c3.autoOrbit = false;
+      $('tglAutoOrbit').classList.remove('active');
+      document.querySelectorAll('.orbit-chip').forEach((b) => b.classList.remove('active'));
+    }
+  });
+
+  const endOrbitDrag = (e) => {
+    const c3 = state.cam3d;
+    if (!c3.dragging) return;
+    c3.dragging = false;
+    if (!c3.moved && e && e.clientX !== undefined) {
+      selectNodeAtCanvasPos(e.clientX, e.clientY);
+    }
+  };
+  canvas.addEventListener('pointerup', endOrbitDrag);
+  canvas.addEventListener('pointercancel', endOrbitDrag);
+
+  canvas.addEventListener('wheel', (e) => {
+    if (state.mode !== 'demo3d') return;
+    e.preventDefault();
+    state.cam3d.targetZoom = clamp(state.cam3d.targetZoom - e.deltaY * 0.0012, 0.7, 1.9);
+    $('orbitZoom').value = state.cam3d.targetZoom.toFixed(2);
+    $('orbitZoomVal').textContent = `${state.cam3d.targetZoom.toFixed(1)}×`;
+  }, { passive: false });
+
+  // Mobile 2-finger pinch zoom inside 3D 360° view
+  canvas.addEventListener('touchstart', (e) => {
+    if (state.mode === 'demo3d' && e.touches.length === 2) {
+      state.cam3d.dragging = false;
+      state.cam3d.pinchDist = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+    }
+  }, { passive: true });
+  canvas.addEventListener('touchmove', (e) => {
+    if (state.mode === 'demo3d' && e.touches.length === 2 && state.cam3d.pinchDist > 10) {
+      const d = Math.hypot(
+        e.touches[0].clientX - e.touches[1].clientX,
+        e.touches[0].clientY - e.touches[1].clientY
+      );
+      const ratio = d / state.cam3d.pinchDist;
+      state.cam3d.pinchDist = d;
+      state.cam3d.targetZoom = clamp(state.cam3d.targetZoom * ratio, 0.7, 1.9);
+      $('orbitZoom').value = state.cam3d.targetZoom.toFixed(2);
+      $('orbitZoomVal').textContent = `${state.cam3d.targetZoom.toFixed(1)}×`;
+    }
+  }, { passive: true });
 
   /* =========================================================
      10. CAMERA, UPLOAD & RECORDING (VIDEO + BAKED SFX AUDIO)
@@ -3837,6 +4718,7 @@
     state.activeVerdictBurn = null;
     state.recordedFrames = [];
     state.lastSampleMs = 0;
+    formCoach.reset();
     $('timerText').textContent = '00:00';
     $('hudPhase').textContent = exCfg().restPhase;
     updateKPIs();
@@ -4244,6 +5126,9 @@
       }
       state.exercise = next;
       document.querySelectorAll('.ex-tab').forEach((b) => b.classList.toggle('active', b.dataset.exercise === next));
+      state.demoFixActive = false;
+      state.demoFixBlend = 0;
+      syncFixBtnUI();
       resetSessionData();
       applyExerciseUI();
       sfx.cueTick();
@@ -4256,7 +5141,7 @@
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'formforge-trainer-v5.html';
+    a.download = 'formforge-trainer-v6.html';
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
@@ -4278,7 +5163,7 @@
 
   $('btnDownloadReport').addEventListener('click', () => {
     const payload = {
-      app: 'FormForge Trainer Phase 1 (v5)',
+      app: 'FormForge Trainer Phase 1 (v6)',
       exercise: state.exercise,
       exerciseName: exCfg().name,
       date: new Date().toISOString(),
@@ -4308,7 +5193,13 @@
       $('btnStartStop').className = 'btn btn-primary';
       resetSessionData();
 
-      $('demoScenario').classList.toggle('hidden', mode !== 'demo');
+      const isAnyDemo = mode === 'demo' || mode === 'demo3d';
+      $('demoScenario').classList.toggle('hidden', !isAnyDemo);
+      $('btnFixForm').classList.toggle('hidden', !isAnyDemo);
+      $('orbitDock').classList.toggle('show', mode === 'demo3d');
+      $('orbitHudBadge').classList.toggle('show', mode === 'demo3d');
+      $('canvasWrap').style.touchAction = mode === 'demo3d' ? 'none' : 'manipulation';
+      canvas.style.cursor = mode === 'demo3d' ? 'grab' : 'crosshair';
       $('btnSwitchCam').classList.toggle('hidden', mode !== 'camera');
       $('nativeCamLabel').classList.toggle('hidden', mode !== 'camera');
       $('uploadLabel').classList.toggle('hidden', mode !== 'upload');
@@ -4321,6 +5212,13 @@
         $('hudStatusText').textContent = 'DEMO SIM READY';
         $('hudDot').className = 'dot ok';
         $('hudPoseState').textContent = 'SIM';
+        state.mirror = false;
+        $('tglMirror').classList.remove('active');
+      } else if (mode === 'demo3d') {
+        stopCamera();
+        $('hudStatusText').textContent = '3D 360° READY';
+        $('hudDot').className = 'dot ok';
+        $('hudPoseState').textContent = '3D';
         state.mirror = false;
         $('tglMirror').classList.remove('active');
       } else if (mode === 'camera') {
@@ -4351,6 +5249,10 @@
     state.mirror = false;
     document.querySelectorAll('.mode-tab').forEach((b) => b.classList.toggle('active', b.dataset.mode === 'upload'));
     $('demoScenario').classList.add('hidden');
+    $('btnFixForm').classList.add('hidden');
+    $('orbitDock').classList.remove('show');
+    $('orbitHudBadge').classList.remove('show');
+    $('canvasWrap').style.touchAction = 'manipulation';
     $('btnSwitchCam').classList.add('hidden');
     $('nativeCamLabel').classList.add('hidden');
     $('uploadLabel').classList.remove('hidden');
@@ -4420,7 +5322,78 @@
     recordRepOutcome('good', 92, [], stats, 'Solid rep logged manually.', true);
   });
   $('btnRetryPose').addEventListener('click', ensurePoseAI);
-  $('demoScenario').addEventListener('change', (e) => { state.demoScenario = e.target.value; state.demoTime = 0; });
+  function syncFixBtnUI() {
+    const b = $('btnFixForm');
+    if (!b) return;
+    if (state.demoFixActive) {
+      b.textContent = '↩ Show Error Form';
+      b.className = 'pill-btn warn';
+    } else {
+      b.textContent = '✨ Fix Form';
+      b.className = 'pill-btn good';
+    }
+  }
+  $('demoScenario').addEventListener('change', (e) => {
+    state.demoScenario = e.target.value;
+    state.demoTime = 0;
+    state.demoFixActive = false;
+    state.demoFixBlend = 0;
+    formCoach.reset();
+    syncFixBtnUI();
+  });
+  $('btnFixForm').addEventListener('click', () => {
+    sfx.ensure();
+    if (state.demoScenario === 'perfect') {
+      showStageToast('Already on Perfect Form — pick an error scenario to preview fix', 'good');
+      return;
+    }
+    state.demoFixActive = !state.demoFixActive;
+    syncFixBtnUI();
+    if (!state.running && state.demoFixActive) {
+      // Auto-start session so user hears live "now it's in proper form" voice cue right away!
+      state.running = true;
+      state.sessionStartMs = performance.now();
+      $('btnStartStop').textContent = '■ Stop & Preview';
+      $('btnStartStop').className = 'btn btn-record';
+    }
+  });
+
+  // 3D Orbit Camera Presets & Controls
+  const CAM_PRESETS = {
+    side:  { yaw: 0.0,            pitch: 0.20, zoom: 1.08 },
+    iso:   { yaw: 0.56,           pitch: 0.34, zoom: 1.08 },
+    front: { yaw: Math.PI * 0.5,  pitch: 0.24, zoom: 1.15 },
+    back:  { yaw: -Math.PI * 0.5, pitch: 0.26, zoom: 1.12 },
+    top:   { yaw: 0.0,            pitch: 1.38, zoom: 1.02 },
+    reset: { yaw: 0.42,           pitch: 0.30, zoom: 1.08 },
+  };
+  document.querySelectorAll('.orbit-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      const p = CAM_PRESETS[chip.dataset.cam];
+      if (!p) return;
+      state.cam3d.targetYaw = p.yaw;
+      state.cam3d.targetPitch = p.pitch;
+      state.cam3d.targetZoom = p.zoom;
+      state.cam3d.autoOrbit = false;
+      $('tglAutoOrbit').classList.remove('active');
+      $('orbitZoom').value = String(p.zoom);
+      $('orbitZoomVal').textContent = `${p.zoom.toFixed(1)}×`;
+      document.querySelectorAll('.orbit-chip').forEach((c) => c.classList.toggle('active', c === chip));
+      sfx.cueTick();
+    });
+  });
+  $('tglAutoOrbit').addEventListener('click', (e) => {
+    state.cam3d.autoOrbit = !state.cam3d.autoOrbit;
+    e.currentTarget.classList.toggle('active', state.cam3d.autoOrbit);
+  });
+  $('demoSpeed').addEventListener('change', (e) => {
+    state.demoSpeed = parseFloat(e.target.value) || 1.0;
+  });
+  $('orbitZoom').addEventListener('input', (e) => {
+    const z = clamp(parseFloat(e.target.value) || 1.08, 0.7, 1.9);
+    state.cam3d.targetZoom = z;
+    $('orbitZoomVal').textContent = `${z.toFixed(1)}×`;
+  });
 
   $('tglSkeleton').addEventListener('click', (e) => { state.showSkeleton = !state.showSkeleton; e.currentTarget.classList.toggle('active', state.showSkeleton); });
   $('tglAngles').addEventListener('click', (e) => { state.showAngles = !state.showAngles; e.currentTarget.classList.toggle('active', state.showAngles); });
