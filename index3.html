@@ -5104,7 +5104,7 @@
     gltfBoneBase: {},
     gltfMixer: null,
     gltfStatus: 'idle', // 'idle' | 'loading' | 'ready' | 'error'
-    gltfUrl: 'https://shabarishshetty14.github.io/formforge-pushup-trainer-v2/68284.glb',
+    gltfUrl: 'https://shabarishshetty14.github.io/formforge-pushup-trainer-v2/scene.glb',
     envRT: null,
     joints: {},
     meshes: {},
@@ -5462,11 +5462,11 @@
           const matchedCount = Object.values(bones).filter(Boolean).length;
           const allBoneNames = allBoneObjs.map((o) => o.name);
           threeState.gltfBoneNames = allBoneNames;
-          console.log('68284.glb loaded! Skinned:', threeState.gltfIsSkinned, 'Bones:', allBoneObjs.length, 'Mapped:', matchedCount, Object.keys(bones).filter((k) => bones[k]), 'Names:', allBoneNames);
+          console.log('scene.glb loaded! Skinned:', threeState.gltfIsSkinned, 'Bones:', allBoneObjs.length, 'Mapped:', matchedCount, Object.keys(bones).filter((k) => bones[k]), 'Names:', allBoneNames);
           if ($('coachText')) {
             $('coachText').textContent = threeState.gltfIsSkinned
-              ? `68284.glb rigged (${matchedCount}/${allBoneObjs.length} bones mapped).`
-              : `68284.glb has no skeleton bones — switch to Real Body for limb motion.`;
+              ? `scene.glb rigged (${matchedCount}/${allBoneObjs.length} bones mapped).`
+              : `scene.glb has no skeleton bones — switch to Real Body for limb motion.`;
           }
         };
 
@@ -5490,8 +5490,25 @@
           }
         };
 
-        // Auto-load user's GitHub Pages 68284.glb
-        window.loadFormForgeGLTF(threeState.gltfUrl);
+        // Auto-load user's GitHub Pages scene.glb (with relative ./scene.glb fallback)
+        const origLoad = window.loadFormForgeGLTF;
+        threeState.gltfLoader.load(
+          threeState.gltfUrl,
+          (gltf) => { attachLoadedGLTF(gltf); },
+          undefined,
+          () => {
+            threeState.gltfLoader.load(
+              './scene.glb',
+              (gltf) => { attachLoadedGLTF(gltf); },
+              undefined,
+              (err) => {
+                threeState.gltfStatus = 'error';
+                console.warn('scene.glb load failed:', err);
+                if ($('coachText')) $('coachText').textContent = 'scene.glb not found — showing 3D fallback.';
+              }
+            );
+          }
+        );
       }
 
       // AccuRIG-style humanoid bone hierarchy (hips, spine, chest, neck, head, shoulders, elbows, knees)
@@ -6773,7 +6790,7 @@
     const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = 'formforge-trainer-v20.html';
+    a.download = 'formforge-trainer-v21.html';
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 400);
@@ -6795,7 +6812,7 @@
 
   $('btnDownloadReport').addEventListener('click', () => {
     const payload = {
-      app: 'FormForge Trainer Phase 1 (v18 Animated 68284.glb Three.js)',
+      app: 'FormForge Trainer Phase 1 (v18 Animated scene.glb Three.js)',
       exercise: state.exercise,
       exerciseName: exCfg().name,
       date: new Date().toISOString(),
